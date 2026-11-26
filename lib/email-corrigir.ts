@@ -1,26 +1,44 @@
 /**
- * Corrige domínios de e-mail digitados errado (gmial.com, hotmai.com, gmail.con…)
- * antes do primeiro envio. Só mexe no que é certeza: antes do @ só tira acento,
- * e domínios que existem (hotmail.com.mx, yahoo.com.mx…) passam como estão.
+ * Corrige e-mails digitados errado (gmial.com, hotmai.com, gmail.con, gmil.comp…)
+ * antes do primeiro envio. Só mexe no que é certeza: antes do @ só tira acento, e só
+ * corrige os provedores grandes (Gmail, Hotmail, Yahoo, Outlook, iCloud) — domínio que
+ * não é deles passa como está. Terminações reais (.com.mx, .es, .cl…) também passam.
+ *
+ * Em dois passos, para pegar erros juntos (gmil.comp → gmail.com):
+ *   1. o nome do provedor: gmil / gimail / gemail → gmail; hormail → hotmail…
+ *   2. o final: .comp / .comi / .coma / .cpm / .con / .co / .cm… → .com
  */
-const DOMINIOS: Record<string, string[]> = {
-  "gmail.com": ["gmial.com", "gmai.com", "gamil.com", "gmal.com", "gnail.com", "gmaill.com", "gmil.com", "gmali.com", "gmeil.com", "gmail.co", "gmail.cm", "gmail.om", "gmail.com.mx", "gmail.es", "gmail.comm"],
-  "hotmail.com": ["hotmai.com", "hotmial.com", "hotmal.com", "hotmil.com", "hotamil.com", "hotmaill.com", "homail.com", "hotmail.co", "hotmail.cm", "hotmail.om", "hotmail.comm"],
-  "yahoo.com": ["yaho.com", "yahooo.com", "yhoo.com", "yhaoo.com", "yaoo.com", "yahoo.co", "yahoo.cm", "yahoo.comm"],
-  "outlook.com": ["outlok.com", "outllok.com", "outloo.com", "outlook.co", "outlook.cm", "outlook.comm"],
-  "icloud.com": ["iclod.com", "icloud.co", "icloud.cm", "icloud.comm"],
+const PROVEDORES: Record<string, string[]> = {
+  gmail: ["gmial", "gmai", "gamil", "gmal", "gnail", "gmaill", "gmil", "gmali", "gmeil", "gimail", "gemail", "gmaail", "gmsil", "gmqil", "gmaik", "gmajl", "gmail"],
+  hotmail: ["hotmai", "hotmial", "hotmal", "hotmil", "hotamil", "hotmaill", "homail", "hotmaul", "hotmsil", "hormail", "jotmail", "hotmail"],
+  yahoo: ["yaho", "yahooo", "yhoo", "yhaoo", "yaoo", "yahho", "tahoo", "yahoo"],
+  outlook: ["outlok", "outllok", "outloo", "outlool", "outlook"],
+  icloud: ["iclod", "icoud", "icloud"],
 };
-const CERTO: Record<string, string> = Object.fromEntries(
-  Object.entries(DOMINIOS).flatMap(([certo, errados]) => errados.map((e) => [e, certo])),
+const PROVEDOR: Record<string, string> = Object.fromEntries(
+  Object.entries(PROVEDORES).flatMap(([certo, variantes]) => variantes.map((v) => [v, certo])),
 );
+// terminações que existem de verdade nesses provedores (gmail.com.mx não existe, mas hotmail.com.mx sim)
+const FINAL_REAL = /^(com\.(mx|ar|co|pe|br|ve|uy|py|ec|bo|gt|sv|hn|ni|cr|pa|do|pr)|es|cl|fr|it|de|co\.uk|net)$/;
+// lixo no lugar de ".com": comp, comi, coma, comm, con, co, cm, om, cpm, xom, vom…
+const FINAL_COM = /^(c[o0]?[a-z]{0,3}|om|xom|vom|cpm)$/;
 
 export function corrigirEmail(bruto: unknown): string {
   // sem acento: Gmail, Hotmail etc. não aceitam (garcía → garcia)
-  const email = String(bruto ?? "").split("?")[0].trim().toLowerCase().replace(/\s+/g, "")
+  // "?..." depois do domínio é lixo de link (corta); "?" antes do @ é só um caractere a mais (tira)
+  const limpo = String(bruto ?? "").trim().toLowerCase().replace(/\s+/g, "");
+  const arroba = limpo.lastIndexOf("@");
+  const email = (arroba < 0 ? limpo : limpo.slice(0, arroba).replace(/\?/g, "") + "@" + limpo.slice(arroba + 1).split("?")[0])
     .normalize("NFD").replace(/[̀-ͯ]/g, "");
   const at = email.lastIndexOf("@");
   if (at < 1) return email;
-  // ".con" / ".comm" no fim (gmail.con, hotmail.com.mx.con…) → ".com"
-  const dominio = email.slice(at + 1).replace(/\.(con|comm|vom|xom)$/, ".com");
-  return `${email.slice(0, at)}@${CERTO[dominio] ?? dominio}`;
+  const m = email.slice(at + 1).match(/^([a-z0-9]+)\.(.+)$/);
+  const provedor = m && PROVEDOR[m[1]];
+  // outros domínios: só o ".con" / ".comm" no fim, que é certeza (empresa.con → empresa.com)
+  if (!m || !provedor) return email.replace(/\.(con|comm|vom|xom)$/, ".com");
+  let final = m[2];
+  if (provedor === "gmail" && final !== "com") final = "com";   // gmail só existe .com
+  else if (/^cl+$/.test(final)) final = "cl";   // hotmail.cll → hotmail.cl (Chile)
+  else if (!FINAL_REAL.test(final) && FINAL_COM.test(final)) final = "com";
+  return `${email.slice(0, at)}@${provedor}.${final}`;
 }
