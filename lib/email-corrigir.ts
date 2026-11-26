@@ -10,10 +10,10 @@
  */
 const PROVEDORES: Record<string, string[]> = {
   gmail: ["gmial", "gmai", "gamil", "gmal", "gnail", "gmaill", "gmil", "gmali", "gmeil", "gimail", "gemail", "gmaail", "gmsil", "gmqil", "gmaik", "gmajl", "gmail"],
-  hotmail: ["hotmai", "hotmial", "hotmal", "hotmil", "hotamil", "hotmaill", "homail", "hotmaul", "hotmsil", "hormail", "jotmail", "hotmail"],
+  hotmail: ["hotmai", "hotmial", "hotmal", "hotmil", "hotamil", "hotmaill", "homail", "hotmaul", "hotmsil", "hormail", "jotmail", "hotnail", "hotmail"],
   yahoo: ["yaho", "yahooo", "yhoo", "yhaoo", "yaoo", "yahho", "tahoo", "yahoo"],
   outlook: ["outlok", "outllok", "outloo", "outlool", "outlook"],
-  icloud: ["iclod", "icoud", "icloud"],
+  icloud: ["iclod", "icoud", "iclud", "icloud"],
 };
 const PROVEDOR: Record<string, string> = Object.fromEntries(
   Object.entries(PROVEDORES).flatMap(([certo, variantes]) => variantes.map((v) => [v, certo])),

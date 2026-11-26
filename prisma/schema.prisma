@@ -329,6 +329,9 @@ model PedidoEs {
   reprocesso_video  Int       @default(0)
   reprocesso_em     DateTime?
 
+  // Aba Cancelados: quando o e-mail foi corrigido e a entrega reenviada por lá
+  reenvio_cancelado_em DateTime?
+
   // Cookies e user-agent do navegador. Pesam mais que o fbclid no pareamento
   // do Meta CAPI e do TikTok Events API — o fbc remontado a partir do fbclid
   // carrega o timestamp do pagamento, não o do clique.
