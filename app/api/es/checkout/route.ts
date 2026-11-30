@@ -56,6 +56,8 @@ const MAPA_FUNIL: Record<string, string> = {
   status: "status",
   estilo: "estilo",   letra: "letra",   idioma: "idioma",
   estilo2: "estilo2",
+  // V3: a música da prévia (gravada antes do pagamento) — o n8n entrega essa, sem gerar outra
+  suno_task_id: "suno_task_id", song_id: "song_id",
   // order bumps do checkout: produto marcado em cada um ("video", "lookalike") e o valor em US$
   bump1: "bump1", bump1_valor: "bump1_valor",
   bump2: "bump2", bump2_valor: "bump2_valor",
@@ -310,7 +312,8 @@ export async function GET(req: NextRequest) {
       // Produção — música 1
       gerou_musica: p.gerou_musica,
       song_id:      p.song_id,
-      suno_task_id: p.suno_task_id,   // vídeo cartoon: letra com tempos pela API do Suno
+      suno_task_id: p.suno_task_id,   // vídeo cartoon: letra com tempos pela API do Suno; V3: a música da prévia
+      funil:        p.funil,          // abc-es-v3 = V3 (a música já existe: o n8n não gera outra)
       link_pagina:  p.link_pagina,
       link_basica:  p.link_basica,
       link_audio:   p.link_audio,
@@ -405,6 +408,9 @@ export async function POST(req: NextRequest) {
       pixel_id:     data.pixel_id    || null,
       ip:           data.ip          || null,
       funil:        data.funil       || null,
+      // V3: música da prévia (o n8n entrega essa em vez de gerar outra)
+      suno_task_id: data.suno_task_id || null,
+      song_id:      data.song_id      || null,
       recovery_id:  data.recovery_id || null,
       // order bump marcado na oferta (vai na mesma cobrança da Stripe)
       bump1:        data.bump1       || null,
