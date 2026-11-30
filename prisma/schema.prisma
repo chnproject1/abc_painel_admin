@@ -229,6 +229,7 @@ model PedidoEs {
   link_basica   String?
   link_pagina   String?
   link_mp4      String?
+  link_app      String?                        // link do app (abcmusic-app) com token assinado pra criar a senha — lib/app-link.ts
   data_entrega  DateTime?
   entrega_email Boolean   @default(false)
   tentativa_geracao Int   @default(0)
@@ -361,4 +362,15 @@ enum Role {
   ADMIN
   OPERADOR
   PRODUTOR
+}
+
+// Clientes do app (abcmusic-app, PWA na Netlify). Só a conta: e-mail e a
+// senha (hash scrypt feito no app — a senha nunca chega aqui em texto).
+// As músicas vêm de PedidoEs pelo e-mail. Acesso só por /api/app/* com o
+// header x-app-secret (APP_SECRET).
+model AppCliente {
+  email         String   @id            // sempre em minúsculas
+  senha_hash    String
+  criado_em     DateTime @default(now())
+  atualizado_em DateTime @updatedAt
 }

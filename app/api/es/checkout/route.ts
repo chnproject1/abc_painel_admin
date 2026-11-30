@@ -5,6 +5,7 @@ import { liberacoes, dsFoiOfertado, montarPlanoEs, dsTipoDe, OFERTA_DO_PRODUTO, 
 import { avisarVideoLiberadoEs, dispararPaginaEs, dispararEstiloEs, garantirVideoCartoonEs, ehCartoon } from "@/lib/video-es-producao";
 import { marcarRastreio } from "@/lib/es-rastreio";
 import { corrigirEmail } from "@/lib/email-corrigir";
+import { garantirLinkApp } from "@/lib/app-link";
 
 /**
  * Entrada de pedidos da operação ES (LATAM) (model PedidoEs).
@@ -314,6 +315,7 @@ export async function GET(req: NextRequest) {
       link_basica:  p.link_basica,
       link_audio:   p.link_audio,
       link_mp4:     p.link_mp4,
+      link_app:     p.link_app,   // app (abcmusic-app): link com token pra criar a senha
       data_entrega: p.data_entrega,
       entrega_email: p.entrega_email,
       pagina_entrega_email: p.pagina_entrega_email,
@@ -507,6 +509,7 @@ export async function POST(req: NextRequest) {
       },
     });
     if (merge.status === "pago") await marcarOriginalRecuperado(pedido.id);
+    const app_link = await garantirLinkApp(pedido.id);
     // pagamento com order bump de vídeo: cria a linha do vídeo cartoon (idempotente)
     if (merge.status === "pago" || merge.bump1 || merge.bump2) await garantirVideoCartoonEs(pedido.id);
     const video = await garantirVideo(pedido.id, pedido);
@@ -521,6 +524,7 @@ export async function POST(req: NextRequest) {
       entrega_video:  liberacoes(pedido).video,
       entrega_estilo: liberacoes(pedido).estilo,
       ...(video ?? {}),
+      ...(app_link ? { app_link } : {}),
       ...(ignorados.length ? { ignorados } : {}),
       aviso,
     });
@@ -604,6 +608,8 @@ export async function POST(req: NextRequest) {
   });
 
   if (data.action === "pago") { await marcarOriginalRecuperado(pedido.id); await garantirVideoCartoonEs(pedido.id); }
+  // link do app: gerado quando fica pago, devolvido em todas as etapas (o funil usa no obrigado)
+  const app_link = await garantirLinkApp(pedido.id);
   const lib = liberacoes(pedido);
   // vídeo de fotos (funil antigo) ou, no bump com lookalike, a página de fotos do vídeo cartoon
   let video: Record<string, unknown> | null = await garantirVideo(pedido.id, pedido);
@@ -625,6 +631,7 @@ export async function POST(req: NextRequest) {
     ds_tipo: lib.ds_tipo,
     // Quando a venda libera o vídeo: pra onde mandar o cliente subir as fotos
     ...(video ?? {}),
+    ...(app_link ? { app_link } : {}),
     ...(alerta ? { alerta } : {}),
     aviso,
   });
