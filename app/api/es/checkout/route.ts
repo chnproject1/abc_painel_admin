@@ -71,6 +71,7 @@ const MAPA_FUNIL: Record<string, string> = {
   fbclid: "fbclid",   ttclid: "ttclid",   pixel_id: "pixel_id",
   fbp: "fbp",         ttp: "ttp",         user_agent: "user_agent",
   ip: "ip",           funil: "funil",     recovery_id: "recovery_id",
+  canal: "canal",     // "app" | "premium" (ver CANAIS)
   recuperacao_motivo: "recuperacao_motivo",
   upsell: "upsell",
   upsell_status: "upsell_status",
@@ -79,6 +80,9 @@ const MAPA_FUNIL: Record<string, string> = {
   upsell_erro: "upsell_erro",
   upsell_n8n: "upsell_n8n",
 };
+
+/** Valores aceitos em PedidoEs.canal. Qualquer outro é ignorado (vazio = quiz). */
+const CANAIS = ["app", "premium"];
 
 const lista = (v: unknown): string[] =>
   String(v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -410,6 +414,7 @@ export async function POST(req: NextRequest) {
       pixel_id:     data.pixel_id    || null,
       ip:           data.ip          || null,
       funil:        data.funil       || null,
+      canal:        CANAIS.includes(data.canal) ? data.canal : null,
       // V3: música da prévia (o n8n entrega essa em vez de gerar outra)
       suno_task_id: data.suno_task_id || null,
       song_id:      data.song_id      || null,
@@ -490,6 +495,7 @@ export async function POST(req: NextRequest) {
       if (chave === "phone" || chave === "cpf" || chave === "currency") continue;
 
       const coluna = MAPA_FUNIL[chave];
+      if (coluna === "canal" && !CANAIS.includes(String(valor))) { ignorados.push(chave); continue; }
       if (coluna) merge[coluna] = coluna === "email" ? corrigirEmail(valor) : String(valor);
       else ignorados.push(chave);
     }

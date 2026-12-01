@@ -269,6 +269,11 @@ model PedidoEs {
 
   // Recuperação de carrinho
   funil         String?
+  // De onde a música nasceu, além do funil: vazio = quiz (venda da frente);
+  // "app" = comprada pelo quiz aberto de dentro do app (passe assinado);
+  // "premium" = incluída na assinatura abcPremium (valor zero).
+  // (Não se chama "origem": esse nome já é o endereço do site que vendeu.)
+  canal         String?
   recovery_id   String?
   recuperacao   Int       @default(0)
   recuperacao_em DateTime?  // envio do e-mail de recuperação (/api/es/recuperacao)
@@ -347,6 +352,7 @@ model PedidoEs {
   @@index([status])
   @@index([plano])
   @@index([data_pedido])
+  @@index([canal])
 }
 
 model Usuario {

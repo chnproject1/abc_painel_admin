@@ -7,11 +7,15 @@ import SeletorPais from "@/components/SeletorPais";
 import { estadoVideoEs, type VideoResumoEs } from "@/lib/video-estado";
 import { ROTULO_FILTRO_ES } from "@/lib/es-resumo";
 
+/* Os três últimos botões do "Filtrar por plano" não são planos: é de onde a música nasceu (PedidoEs.canal). */
+const ROTULO_CANAL: Record<string, string> = { "canal:quiz": "🧩 Quiz", "canal:app": "📱 App", "canal:premium": "⭐ Premium" };
+
 interface PedidoEs {
   id: string;
   nome: string;
   email: string;
   plano: string;
+  canal?: string | null;   // "app" | "premium"; vazio = quiz
   status: string;
   up1_status?: string | null;
   up2_status?: string | null;
@@ -301,6 +305,7 @@ function PedidoCard({ p }: { p: PedidoEs }) {
           <p className="text-sm text-gray-500 truncate">{p.email?.split("?")[0]}</p>
           <p className="text-sm text-gray-500 mt-1">
             {p.plano && <span className="font-mono text-xs">{p.plano}</span>}
+            {p.canal && <span className="ml-1.5 rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-700">{ROTULO_CANAL[`canal:${p.canal}`] ?? p.canal}</span>}
             {p.estilo && <span> · {p.estilo}{p.estilo2 ? ` + ${p.estilo2}` : ""}</span>}
             {p.data_pedido && (
               <span> · {new Date(p.data_pedido).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span>
@@ -583,7 +588,7 @@ function DashboardUsContent() {
         {/* Filtro por plano */}
         {planos.length > 0 && (
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-5 mb-6">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Filtrar por plano</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Filtrar por plano ou canal</p>
             <div className="flex flex-wrap gap-2">
               {planos.map((p) => (
                 <button key={p} onClick={() => handlePlanoClick(p)}
@@ -592,7 +597,7 @@ function DashboardUsContent() {
                       ? "bg-gray-800 text-white border-gray-800"
                       : "bg-white text-gray-600 border-gray-200 hover:border-gray-400 hover:text-gray-800"
                   }`}>
-                  {p}
+                  {ROTULO_CANAL[p] ?? p}
                 </button>
               ))}
               {filtroPlano && (

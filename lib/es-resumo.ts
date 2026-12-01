@@ -101,7 +101,7 @@ export const FILTROS_ES: Record<string, () => Where> = {
   venda_ds1:   () => DS1,
   venda_ds2:   () => DS2,
   venda_ds3:   () => DS3,
-  sem_rastreio_front: () => ({ ...VENDA, rastreado: false }),
+  sem_rastreio_front: () => ({ ...VENDA, rastreado: false, canal: null }),   // app / premium não vão pro rastreio
   sem_rastreio_up1:   () => ({ up1_status: "pago", up1_rastreado: false }),
   sem_rastreio_up2:   () => ({ up2_status: "pago", up2_rastreado: false }),
   sem_rastreio_ds1:   () => ({ AND: [DS1], ds_rastreado: false }),
@@ -111,7 +111,7 @@ export const FILTROS_ES: Record<string, () => Where> = {
   // ── Rastreio por PRODUTO (linha de cada produto nas entregas) ──
   // Página: veio do up1 ou de um downsell que entrega a página (ds1, ds3)
   // Estilo / vídeo: veio do up2 ou de um downsell que entrega o 2º produto (ds2, ds3)
-  sem_rastreio_musica: () => ({ ...VENDA, rastreado: false }),
+  sem_rastreio_musica: () => ({ ...VENDA, rastreado: false, canal: null }),
   sem_rastreio_pagina: () => ({ OR: [
     { up1_status: "pago", up1_rastreado: false },
     { AND: [{ OR: [DS1, DS3] }], ds_rastreado: false },
@@ -155,6 +155,15 @@ export function baseDoPeriodo(p: { data?: string | null; desde?: string | null; 
     if (p.ate)   r.lte = new Date(p.ate);
     base.data_pedido = r;
   }
-  if (p.plano) base.plano = p.plano;
+  Object.assign(base, wherePlanoEs(p.plano));
   return base;
+}
+
+/** O filtro "plano" da tela também filtra pelo canal: `canal:quiz` (venda da
+ *  frente, canal vazio), `canal:app` e `canal:premium` (PedidoEs.canal). */
+export function wherePlanoEs(plano?: string | null): Where {
+  if (!plano) return {};
+  if (!plano.startsWith("canal:")) return { plano };
+  const c = plano.slice(6);
+  return { canal: c === "quiz" ? null : c };
 }

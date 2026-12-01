@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { WHERE_VIDEO_LIBERADO, WHERE_SEM_RASTREIO } from "@/lib/es-ofertas";
-import { FILTROS_ES } from "@/lib/es-resumo";
+import { FILTROS_ES, wherePlanoEs } from "@/lib/es-resumo";
 import { VIDEO_TRAVADO_MIN_ES } from "@/lib/video-estado";
 
 const LIMIT = 50;
@@ -118,9 +118,7 @@ export async function GET(req: NextRequest) {
     where.data_pedido = range;
   }
 
-  if (planoParam) {
-    where.plano = planoParam;
-  }
+  Object.assign(where, wherePlanoEs(planoParam));   // plano ou canal (quiz | app | premium)
 
   const [pedidos, total] = await Promise.all([
     prisma.pedidoEs.findMany({
@@ -130,6 +128,7 @@ export async function GET(req: NextRequest) {
         nome: true,
         email: true,
         plano: true,
+        canal: true,
         status: true,
         up1_status: true,
         up2_status: true,

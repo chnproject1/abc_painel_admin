@@ -229,7 +229,8 @@ export type OfertaRastreio = keyof typeof COLUNA_RASTREIO;
 /** Pedido com ALGUMA oferta paga e ainda não registrada na UTMify. */
 export const WHERE_SEM_RASTREIO = {
   OR: [
-    { status: "pago",     rastreado: false },
+    // canal preenchido (app / premium) não vai pro rastreio de anúncios: não é pendência
+    { status: "pago",     rastreado: false, canal: null },
     { up1_status: "pago", up1_rastreado: false },
     { up2_status: "pago", up2_rastreado: false },
     { ds_status: "pago",  ds_rastreado: false },

@@ -25,6 +25,10 @@ const PLANOS_US_VALIDOS = [
   "silver_ds3",
   "basic_ds",
   "silver_ds",
+  // Não são planos: de onde a música nasceu (PedidoEs.canal — lib/es-resumo.ts → wherePlanoEs)
+  "canal:quiz",
+  "canal:app",
+  "canal:premium",
 ];
 
 export async function GET() {
