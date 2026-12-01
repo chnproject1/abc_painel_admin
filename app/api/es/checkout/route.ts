@@ -72,6 +72,9 @@ const MAPA_FUNIL: Record<string, string> = {
   fbp: "fbp",         ttp: "ttp",         user_agent: "user_agent",
   ip: "ip",           funil: "funil",     recovery_id: "recovery_id",
   canal: "canal",     // "app" | "premium" (ver CANAIS)
+  // Trava de duplicado da central de webhooks: o cs_ da Stripe que JÁ foi processado (produção avisada).
+  // Só a central escreve, no marcarPago; os sites e a volta da Stripe nunca mandam este campo.
+  stripe_session: "stripe_session",
   recuperacao_motivo: "recuperacao_motivo",
   upsell: "upsell",
   upsell_status: "upsell_status",
@@ -257,6 +260,8 @@ export async function GET(req: NextRequest) {
     data: {
       id: p.id,
       status:     p.status,
+      // a central e a fila de pedidos leem isto pra saber se o pagamento já foi processado
+      stripe_session: p.stripe_session,
       up1_status: p.up1_status,
       up2_status: p.up2_status,
       ds_status:  p.ds_status,

@@ -274,6 +274,10 @@ model PedidoEs {
   // "premium" = incluída na assinatura abcPremium (valor zero).
   // (Não se chama "origem": esse nome já é o endereço do site que vendeu.)
   canal         String?
+  // cs_ da Stripe já processado pela central de webhooks (produção avisada). É a trava que
+  // impede a central de processar o mesmo pagamento duas vezes quando a Stripe reenvia o aviso,
+  // e o que faz a fila de pedidos (limpar-fila-es) tirar o item pago. Só a central escreve.
+  stripe_session String?
   recovery_id   String?
   recuperacao   Int       @default(0)
   recuperacao_em DateTime?  // envio do e-mail de recuperação (/api/es/recuperacao)
