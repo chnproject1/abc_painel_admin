@@ -4,7 +4,7 @@ import { appBloqueado, emailLimpo } from "@/lib/app-auth";
 
 /**
  * Conta do cliente no app.
- *   GET  ?email=  → { existe, senha_hash? }   (o app confere a senha)
+ *   GET  ?email=  → { existe, senha_hash?, premium? }   (o app confere a senha e o Premium)
  *   POST { email, senha_hash } → cria ou troca a senha
  * O app só chama o POST depois de validar o link assinado de "criar senha".
  */
@@ -15,7 +15,12 @@ export async function GET(req: NextRequest) {
   const email = emailLimpo(req.nextUrl.searchParams.get("email"));
   if (!email) return NextResponse.json({ error: "email" }, { status: 400 });
   const c = await prisma.appCliente.findUnique({ where: { email } });
-  return NextResponse.json(c ? { existe: true, senha_hash: c.senha_hash } : { existe: false });
+  if (!c) return NextResponse.json({ existe: false });
+  return NextResponse.json({
+    existe: true, senha_hash: c.senha_hash,
+    /* abcPremium: o app decide o que mostrar (e confere na Stripe quando vence) */
+    premium: { status: c.premium_status, ate: c.premium_ate, assinatura: c.stripe_assinatura },
+  });
 }
 
 export async function POST(req: NextRequest) {

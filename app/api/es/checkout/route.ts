@@ -5,7 +5,7 @@ import { liberacoes, dsFoiOfertado, montarPlanoEs, dsTipoDe, OFERTA_DO_PRODUTO, 
 import { avisarVideoLiberadoEs, dispararPaginaEs, dispararEstiloEs, garantirVideoCartoonEs, ehCartoon } from "@/lib/video-es-producao";
 import { marcarRastreio } from "@/lib/es-rastreio";
 import { corrigirEmail } from "@/lib/email-corrigir";
-import { garantirLinkApp } from "@/lib/app-link";
+import { garantirLinkApp, linkEdicaoPagina } from "@/lib/app-link";
 
 /**
  * Entrada de pedidos da operação ES (LATAM) (model PedidoEs).
@@ -319,6 +319,8 @@ export async function GET(req: NextRequest) {
       link_audio:   p.link_audio,
       link_mp4:     p.link_mp4,
       link_app:     p.link_app,   // app (abcmusic-app): link com token pra criar a senha
+      // página personalizada: link de EDIÇÃO (só da dona) — o n8n põe no e-mail de entrega
+      link_pagina_editar: linkEdicaoPagina(p.link_pagina || p.link_basica),
       data_entrega: p.data_entrega,
       entrega_email: p.entrega_email,
       pagina_entrega_email: p.pagina_entrega_email,

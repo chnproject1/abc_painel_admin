@@ -370,7 +370,13 @@ enum Role {
 // header x-app-secret (APP_SECRET).
 model AppCliente {
   email         String   @id            // sempre em minúsculas
-  senha_hash    String
+  senha_hash    String?                 // vazio = assinou pelo funil e ainda não criou a senha
+  // abcPremium (assinatura): quem assina pelo funil ou pelo app. O app confere
+  // na Stripe quando premium_ate vence (renovou? cancelou?) e atualiza aqui.
+  premium_status    String?             // ativa | cancelada
+  premium_ate       DateTime?           // até quando vale (fim do período pago)
+  stripe_assinatura String?             // sub_...
+  stripe_cliente    String?             // cus_... (o cartão da compra)
   criado_em     DateTime @default(now())
   atualizado_em DateTime @updatedAt
 }
