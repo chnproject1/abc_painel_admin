@@ -59,6 +59,8 @@ export function funilNovoEs(o: { upsell?: string | null; upsell_erro?: string | 
     nomes de OFERTA_DO_PRODUTO. Funil anterior (up1 página · up2 estilo · um ds ·
     vídeo como order bump ou `ob1`): pelos status e pelo nome do downsell. */
 export function ofertasPorProduto(o: OfertasEs) {
+  /* Extra pedido pelo app (lib/app-extras.ts): entra em `upsell` como video_app / estilo_app */
+  const doApp = (produto: string) => (listaUpsell(o.upsell).includes(produto) ? "app" : null);
   if (funilNovoEs(o)) {
     const comprados = listaUpsell(o.upsell).filter(ehProdutoNovo);
     const mapa: Record<ProdutoNovo, string> = ordem3010(o) ? OFERTA_DO_PRODUTO_3010 : OFERTA_DO_PRODUTO;
@@ -68,18 +70,18 @@ export function ofertasPorProduto(o: OfertasEs) {
     };
     return {
       novo: true,
-      video:  de("video_up", "video_ds", "combo4"),
+      video:  de("video_up", "video_ds", "combo4") ?? doApp("video_app"),
       pagina: de("pagina_up", "pagina_ds", "combo4"),
-      estilo: de("estilo_up", "estilo_ds", "combo4"),
+      estilo: de("estilo_up", "estilo_ds", "combo4") ?? doApp("estilo_app"),
     };
   }
   const ds = o.ds_status === "pago" ? dsTipoDe(o) : null;
   const lib = liberacoes(o);
   return {
     novo: false,
-    video:  bumpTem(o, "video") ? (listaUpsell(o.upsell).includes("ob1") ? "ob1" : "order bump") : null,
+    video:  doApp("video_app") ?? (bumpTem(o, "video") ? (listaUpsell(o.upsell).includes("ob1") ? "ob1" : "order bump") : null),
     pagina: o.up1_status === "pago" ? "up1" : lib.pagina ? ds : null,
-    estilo: o.up2_status === "pago" && o.estilo2 ? "up2" : lib.estilo ? ds : null,
+    estilo: doApp("estilo_app") ?? (o.up2_status === "pago" && o.estilo2 ? "up2" : lib.estilo ? ds : null),
   };
 }
 

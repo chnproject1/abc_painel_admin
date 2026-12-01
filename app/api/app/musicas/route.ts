@@ -3,6 +3,9 @@ import { prisma } from "@/lib/prisma";
 import { appBloqueado, emailLimpo } from "@/lib/app-auth";
 import { uuidDoLink, capasDe } from "@/lib/presentes";
 import { linkEdicaoPagina } from "@/lib/app-link";
+import { linkFotosEs, linkVerVideoEs } from "@/lib/video";
+import { liberacoes } from "@/lib/es-ofertas";
+import { podePedir, ESTILOS_EXTRA } from "@/lib/app-extras";
 
 /**
  * As músicas do cliente no app: os pedidos ES pagos com esse e-mail.
@@ -20,7 +23,13 @@ export async function GET(req: NextRequest) {
     where: { email: { equals: email, mode: "insensitive" }, status: "pago" },
     orderBy: { criado_em: "desc" },
     take: 50,
-    select: { id: true, nome: true, estilo: true, letra: true, link_audio: true, link_pagina: true, link_basica: true, gerou_musica: true, data_pedido: true, criado_em: true, funil: true, suno_task_id: true, song_id: true },
+    select: {
+      id: true, nome: true, estilo: true, letra: true, link_audio: true, link_pagina: true, link_basica: true, gerou_musica: true, data_pedido: true, criado_em: true, funil: true, suno_task_id: true, song_id: true,
+      /* extras da música (vídeo com a letra e outro ritmo): o que já tem e o que ainda dá pra pedir */
+      status: true, up1_status: true, up2_status: true, ds_status: true, bump1: true, bump2: true, upsell: true, upsell_erro: true,
+      estilo2: true, link_audio2: true, link_pagina2: true, link_basica2: true,
+      video: { select: { token: true, producao: true } },
+    },
   });
   /* capa atual de cada página (a pessoa pode ter trocado pelo app ou pelo painel) */
   const uuidDe = (p: any) => uuidDoLink(p.link_pagina) || uuidDoLink(p.link_basica);
@@ -44,6 +53,22 @@ export async function GET(req: NextRequest) {
       suno_task: p.suno_task_id || null,
       suno_song: p.song_id || null,
       data: (p.data_pedido || p.criado_em).toISOString(),
+      /* EXTRAS (um de cada por música). O app só mostra o estado; a regra mora em lib/app-extras.ts.
+         vídeo: fotos = esperando as fotos da pessoa · criando · pronto (erro de produção aparece
+         como "criando": quem resolve é o reprocessamento, não a cliente) */
+      video: p.video ? {
+        estado: p.video.producao === "concluido" ? "pronto" : p.video.producao === "aguardando_fotos" ? "fotos" : "criando",
+        fotos: linkFotosEs(p.video.token),
+        ver: linkVerVideoEs(p.video.token),
+      } : null,
+      ritmo: liberacoes(p).estilo ? {
+        estilo: p.estilo2 || "",
+        audio: p.link_audio2 || "",
+        pagina: p.link_pagina2 || p.link_basica2 || "",
+      } : null,
+      pode_pedir: podePedir(p),
     })),
+    /* os estilos oferecidos no "outro ritmo" (os mesmos do funil) */
+    estilos: ESTILOS_EXTRA,
   });
 }

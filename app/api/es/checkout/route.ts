@@ -165,6 +165,15 @@ function derivarOfertas(linha: {
       if (Number.isFinite(v)) { out.up1_valor = Math.round((v / 3) * 100) / 100; out.up2_valor = Math.round((v / 3) * 100) / 100; }
       return;
     }
+    /* Extras pedidos PELO APP (lib/app-extras.ts): o estilo fica na coluna up2, como o
+       do funil; o vídeo vai no bump1, que a rota /api/app/extra grava junto. Sem isto,
+       um `update` qualquer neste pedido rederivava os status e apagava o extra. */
+    if (p === "estilo_app") {
+      out.up2_status = "pago";
+      if (Number.isFinite(v)) out.up2_valor = v;
+      return;
+    }
+    if (p === "video_app") return;
     if (p in OFERTA_DO_PRODUTO) return;   // video_up / video_ds: bump1
     if (produto === "pagina") {
       out.up1_status = "pago";
