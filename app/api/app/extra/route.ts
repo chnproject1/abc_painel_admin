@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { appBloqueado, emailLimpo } from "@/lib/app-auth";
 import { linkFotosEs, gerarToken, type Foto } from "@/lib/video";
 import { uuidDoLink } from "@/lib/presentes";
-import { abrirLibro, completarLibro, estadoLibro, linkLibro, librosDe, temLibro } from "@/lib/libro";
+import { abrirLibro, completarLibro, estadoLibro, linkLibro, librosDe, temLibro, versoesDe } from "@/lib/libro";
 import { dispararEstiloEs, garantirVideoCartoonEs } from "@/lib/video-es-producao";
 import { PRODUTO_APP, ESTILOS_EXTRA, podePedir, premiumAtivo, anexar, type ExtraApp } from "@/lib/app-extras";
 import { liberacoes } from "@/lib/es-ofertas";
@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
   const p = await prisma.pedidoEs.findUnique({
     where: { id },
     select: {
-      email: true, status: true, nome: true, letra: true, link_pagina: true, link_audio: true, estilo: true, estilo2: true,
+      email: true, status: true, nome: true, letra: true, link_pagina: true, link_audio: true, link_audio2: true, link_pagina2: true, estilo: true, estilo2: true,
       up1_status: true, up2_status: true, ds_status: true, bump1: true, bump2: true,
       upsell: true, upsell_erro: true, upsell_amount: true, upsell_payment_id: true, criado_em: true,
       video: { select: { pedido_id: true, token: true, fotos: true } },
@@ -103,7 +103,7 @@ export async function POST(req: NextRequest) {
 
   if (produto === "libro") {
     const fotosDoVideo = Array.isArray(p.video?.fotos) ? (p.video.fotos as unknown as Foto[]) : [];
-    const libro = await abrirLibro(uuid, gerarToken(), fotosDoVideo);
+    const libro = await abrirLibro(uuid, gerarToken(), fotosDoVideo, versoesDe(p));   // com a outra versão da canção, se já existe
     if (!libro) { console.error("[app/extra] livro não aberto no Supabase:", id); return nao("erro", 502); }
     await prisma.pedidoEs.update({ where: { id }, data: bruto });
     void completarLibro(uuid, p.letra ?? "", p.nome);   // os textos (IA) saem em segundo plano: não seguram a resposta

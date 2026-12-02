@@ -15,8 +15,15 @@ import type { Foto } from "@/lib/video";
  *     fotos   — [{path, w, h, ordem}] as fotos do cliente, sempre na pasta do livro
  *               (as do vídeo, se já existiam, são COPIADAS pra cá)
  *     textos  — [{titulo, texto}] de 4 a 6, escritos pela IA a partir da letra
- *     paginas — o livro montado; é SÓ isto (e a dedicatória) que a página lê
+ *     paginas — o livro montado; é isto (e a dedicatória) que a página lê
  *               (abc-music-player-es/libro.php)
+ *     ritmo, outra — só quando a canção tem a versão em OUTRO RITMO pronta: o ritmo da
+ *               original e { ritmo, audio, pagina } da outra. O livro é um só (mesmas fotos
+ *               e textos); a versão que toca vai FIXA NO LINK — <link do livro>?v=2 toca a
+ *               outra — e quem escolhe é quem comprou, no app, ao abrir o livro. Quem recebe
+ *               o link não troca nada (decisão do João, 2026-12-02: sem seletor na página).
+ *               Estão aqui porque as duas páginas não têm nada em comum no Supabase que as
+ *               ligue: a página do livro não acharia sozinha o áudio da outra versão.
  *
  * Estado, deduzido: sem fotos = "fotos" (esperando o cliente) · com fotos e
  * ainda sem páginas = "criando" (faltam os textos) · com páginas = "pronto".
@@ -40,13 +47,16 @@ const TEXTOS_MIN = 4, TEXTOS_MAX = 6;
 
 export type TextoLibro = { titulo: string; texto: string };
 export type PaginaLibro = { foto: string; margem?: true } | TextoLibro;
-export type Libro = { pasta: string; fotos: Foto[]; dedicatoria: string; textos: TextoLibro[]; paginas: PaginaLibro[]; criado_em: string };
+export type OutraVersao = { ritmo: string; audio: string; pagina: string };
+export type Libro = { pasta: string; fotos: Foto[]; dedicatoria: string; textos: TextoLibro[]; paginas: PaginaLibro[]; criado_em: string; ritmo?: string; outra?: OutraVersao | null };
 export type EstadoLibro = "fotos" | "criando" | "pronto";
 
 const lista = (v: unknown) => (Array.isArray(v) ? v : []);
 const normal = (l: any): Libro | null => (l && typeof l === "object" ? {
   pasta: String(l.pasta ?? ""), fotos: lista(l.fotos), dedicatoria: String(l.dedicatoria ?? ""),
   textos: lista(l.textos), paginas: lista(l.paginas), criado_em: String(l.criado_em ?? ""),
+  ...(l.outra && typeof l.outra === "object" && l.outra.audio
+    ? { ritmo: String(l.ritmo ?? ""), outra: { ritmo: String(l.outra.ritmo ?? ""), audio: String(l.outra.audio), pagina: String(l.outra.pagina ?? "") } } : {}),
 } : null);
 
 export const temLibro = (upsell?: string | null) => String(upsell ?? "").split(",").some((x) => x.trim() === LIBRO_PRODUTO);
@@ -108,12 +118,41 @@ async function gravar(uuid: string, novo: Libro): Promise<Libro | null> {
   return Array.isArray(linhas) && linhas.length ? novo : null;
 }
 
-/** O livro da página, criando o registro vazio na primeira vez (a compra). */
-export async function abrirLibro(uuid: string, pasta: string, fotosDoVideo: Foto[]): Promise<Libro | null> {
+/** O livro da página, criando o registro vazio na primeira vez (a compra). `versoes`: versoesDe(pedido). */
+export async function abrirLibro(uuid: string, pasta: string, fotosDoVideo: Foto[], versoes?: Versoes): Promise<Libro | null> {
   const atual = await lerLibro(uuid);
   if (atual === undefined) return null;
   if (atual) return atual;
-  return salvarLibro(uuid, { pasta, fotos: fotosDoVideo.length >= LIBRO_FOTOS_MIN ? await copiarFotos(fotosDoVideo, pasta) : [] });
+  return salvarLibro(uuid, {
+    pasta, fotos: fotosDoVideo.length >= LIBRO_FOTOS_MIN ? await copiarFotos(fotosDoVideo, pasta) : [],
+    ...(versoes?.outra ? versoes : {}),
+  });
+}
+
+/* ── A outra versão da canção (outro ritmo) ─────────────────────────── */
+
+type Versoes = { ritmo: string; outra: OutraVersao | null };
+const ritmoCurto = (e?: string | null) => String(e ?? "").split("·")[0].trim();   // "Cristiana · voz masculina" → "Cristiana"
+
+/** As versões da canção, tiradas do pedido: a outra só conta com a música dela já gravada. */
+export function versoesDe(p: { estilo?: string | null; estilo2?: string | null; link_audio2?: string | null; link_pagina2?: string | null }): Versoes {
+  return { ritmo: ritmoCurto(p.estilo), outra: p.estilo2 && p.link_audio2 ? { ritmo: ritmoCurto(p.estilo2), audio: p.link_audio2, pagina: p.link_pagina2 ?? "" } : null };
+}
+
+/**
+ * Deixa no livro a outra versão como está no pedido AGORA (chegou, mudou de áudio ou saiu).
+ * Só grava se mudou — livro de canção sem outro ritmo nunca é tocado. Chamada na chegada da
+ * música do outro ritmo e cada vez que o app lista as músicas (`atual` = o livro já lido). Nunca lança.
+ */
+export async function porVersoes(uuid: string, p: Parameters<typeof versoesDe>[0], atual?: Libro | null): Promise<void> {
+  try {
+    const v = versoesDe(p), l = atual ?? (await lerLibro(uuid));
+    if (!l) return;
+    if (JSON.stringify(l.outra ?? null) === JSON.stringify(v.outra) && (!v.outra || l.ritmo === v.ritmo)) return;
+    await salvarLibro(uuid, { ritmo: v.ritmo, outra: v.outra });
+  } catch (e) {
+    console.error("[libro] outra versão não gravada:", uuid, String((e as Error)?.message ?? e));
+  }
 }
 
 /**

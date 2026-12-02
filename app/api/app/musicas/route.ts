@@ -6,7 +6,7 @@ import { linkFotosEs, linkVerVideoEs } from "@/lib/video";
 import { liberacoes } from "@/lib/es-ofertas";
 import { versaoDoVideo } from "@/lib/video-es-producao";
 import { podePedir, ESTILOS_EXTRA } from "@/lib/app-extras";
-import { temLibro, librosDe, estadoLibro, linkLibro, completarLibro } from "@/lib/libro";
+import { temLibro, librosDe, estadoLibro, linkLibro, completarLibro, porVersoes } from "@/lib/libro";
 
 /**
  * As músicas do cliente no app: os pedidos ES pagos com esse e-mail.
@@ -44,6 +44,8 @@ export async function GET(req: NextRequest) {
     const estado = l ? estadoLibro(l) : "fotos";
     /* com as fotos e ainda sem páginas: os textos não saíram (IA fora do ar na hora) — tenta de novo, sem esperar */
     if (estado === "criando") void completarLibro(u, p.letra || "", p.nome);
+    /* a outra versão da canção (outro ritmo) no livro: confere e só grava se mudou */
+    if (l) void porVersoes(u, p, l);
     return { estado, link: linkLibro(p.link_pagina || "", u) };
   };
   return NextResponse.json({

@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { linkFotosEs, linkVerVideoEs, urlPublica } from "@/lib/video";
 import { liberacoes } from "@/lib/es-ofertas";
 import { marcarRastreio } from "@/lib/es-rastreio";
+import { uuidDoLink } from "@/lib/presentes";
+import { temLibro, porVersoes } from "@/lib/libro";
 import { dispararProducaoVideoEs, refazerVideoEs, dispararPaginaEs, dispararEstiloEs, dispararCartoonDaVersao2Es } from "@/lib/video-es-producao";
 
 /**
@@ -399,6 +401,12 @@ export async function POST(req: NextRequest) {
     }
     /* a música do outro ritmo chegou: o vídeo pedido com ela (versão 2), se estava esperando, sai agora */
     if (action === "up_music_ready" && lib.video_cartoon) video_disparo = await dispararCartoonDaVersao2Es(id);
+    /* …e o livro da canção, se ela tem um, ganha a outra versão (<link do livro>?v=2 passa a tocá-la). Sem segurar a resposta. */
+    if (action === "up_music_ready") void (async () => {
+      const p = await prisma.pedidoEs.findUnique({ where: { id }, select: { upsell: true, link_pagina: true, estilo: true, estilo2: true, link_audio2: true, link_pagina2: true } });
+      const uuid = p && temLibro(p.upsell) ? uuidDoLink(p.link_pagina) : "";
+      if (uuid) await porVersoes(uuid, p!);
+    })().catch((e) => console.error("[es/n8n] outra versão não foi pro livro:", id, e?.message));
 
     /* Silver (entrega em 30 min): erro no envio → envio pelo e-mail de suporte NA
        HORA, sem esperar as 3 tentativas de 30 em 30 min do reprocessamento. */
