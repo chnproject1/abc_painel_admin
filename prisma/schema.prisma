@@ -385,8 +385,28 @@ model AppCliente {
   // na Stripe quando premium_ate vence (renovou? cancelou?) e atualiza aqui.
   premium_status    String?             // ativa | cancelada
   premium_ate       DateTime?           // até quando vale (fim do período pago)
+  premium_plano     String?             // semanal | mensal | trimestral — de quanto em quanto a Stripe cobra (lib/app-painel.ts: planoDe)
   stripe_assinatura String?             // sub_...
   stripe_cliente    String?             // cus_... (o cartão da compra)
   criado_em     DateTime @default(now())
   atualizado_em DateTime @updatedAt
+}
+
+// Registro do app: só o que não tem data própria em outro lugar — a assinatura
+// abcPremium (assinou, renovou, cancelou) e os extras pedidos pelo app (vídeo,
+// outro ritmo, livro). As CANÇÕES não entram aqui: já são linhas de PedidoEs
+// com canal "app" ou "premium". Quem grava: lib/app-registro.ts (nunca derruba
+// a rota que chamou). Quem lê: o painel /dashboard/app (/api/es/app).
+model AppEvento {
+  id        String   @id @default(cuid())
+  email     String                       // sempre em minúsculas
+  tipo      String                       // assinou | renovou | cancelou | video | estilo | libro
+  valor     Float    @default(0)         // em US$, como todo valor do painel (0 = incluído no Premium, ou cancelamento)
+  detalhe   String?                      // assinatura: por onde assinou e o cobrado na moeda local; extra: o ritmo
+  pedido_id String?                      // o extra é de qual pedido
+  ref       String?  @unique             // a cobrança na Stripe (in_… / pi_…): o mesmo aviso duas vezes vira um registro só
+  criado_em DateTime @default(now())
+
+  @@index([email])
+  @@index([criado_em])
 }

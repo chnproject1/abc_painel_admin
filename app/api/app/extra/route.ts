@@ -7,6 +7,7 @@ import { abrirLibro, completarLibro, estadoLibro, linkLibro, librosDe, temLibro,
 import { dispararEstiloEs, garantirVideoCartoonEs } from "@/lib/video-es-producao";
 import { PRODUTO_APP, ESTILOS_EXTRA, podePedir, premiumAtivo, anexar, type ExtraApp } from "@/lib/app-extras";
 import { liberacoes } from "@/lib/es-ofertas";
+import { registrar } from "@/lib/app-registro";
 
 /**
  * Um EXTRA de uma música, pedido pelo app: o vídeo com a letra, a mesma
@@ -101,11 +102,18 @@ export async function POST(req: NextRequest) {
     ...(pago ? { upsell_payment_id: anexar(p.upsell_payment_id, pago.id) } : {}),
   };
 
+  /* o registro do app (data e valor de cada extra, pro painel /dashboard/app); nunca derruba a rota */
+  const anotar = () => registrar({
+    email, tipo: produto, valor, pedido_id: id, ref: pago?.id,
+    detalhe: produto === "estilo" ? estilo2 : versaoVideo === 2 ? "com a outra versão: " + estilo2 : null,
+  });
+
   if (produto === "libro") {
     const fotosDoVideo = Array.isArray(p.video?.fotos) ? (p.video.fotos as unknown as Foto[]) : [];
     const libro = await abrirLibro(uuid, gerarToken(), fotosDoVideo, versoesDe(p));   // com a outra versão da canção, se já existe
     if (!libro) { console.error("[app/extra] livro não aberto no Supabase:", id); return nao("erro", 502); }
     await prisma.pedidoEs.update({ where: { id }, data: bruto });
+    await anotar();
     void completarLibro(uuid, p.letra ?? "", p.nome);   // os textos (IA) saem em segundo plano: não seguram a resposta
     return NextResponse.json({ ok: true, produto, libro: { estado: estadoLibro(libro), link: linkLibro(p.link_pagina ?? "", uuid) } });
   }
@@ -116,6 +124,7 @@ export async function POST(req: NextRequest) {
       // up2_rastreado: venda pelo app não vai pro rastreio de anúncios — não é pendência
       data: { ...bruto, estilo2, up2_status: "pago", up2_valor: valor, up2_rastreado: true },
     });
+    await anotar();
     const disparo = await dispararEstiloEs(id);
     if (disparo !== "disparado") console.error("[app/extra] estilo não disparado (o reprocesso pega em 30 min):", id, disparo);
     return NextResponse.json({ ok: true, produto, disparo });
@@ -123,6 +132,7 @@ export async function POST(req: NextRequest) {
 
   /* vídeo com a letra: bump1 = "video" é o que o portal lê pra criar a linha do vídeo */
   await prisma.pedidoEs.update({ where: { id }, data: { ...bruto, bump1: "video", bump1_valor: valor } });
+  await anotar();
   /* o livro desta canção já tem fotos: o vídeo usa as mesmas e vai direto pra produção */
   const fotosDoLibro = uuid && temLibro(p.upsell) ? ((await librosDe([uuid]))[uuid]?.fotos ?? []) : [];
   const criado = await garantirVideoCartoonEs(id, fotosDoLibro, versaoVideo);   // cria a linha, manda o e-mail das fotos (se faltam) e tenta disparar

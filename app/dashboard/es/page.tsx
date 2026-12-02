@@ -495,6 +495,7 @@ function DashboardUsContent() {
         <div className="flex items-center gap-3 shrink-0">
           {isAdmin && (
             <>
+              <Link href="/dashboard/app" className="text-sm text-gray-500 hover:text-gray-700">📱 App</Link>
               <Link href="/dashboard/recuperacao" className="text-sm text-gray-500 hover:text-gray-700">Recuperação</Link>
               <Link href="/dashboard/es/cancelados" className="text-sm text-gray-500 hover:text-gray-700">Cancelados</Link>
             </>
