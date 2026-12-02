@@ -1,10 +1,19 @@
 import { prisma } from "@/lib/prisma";
-import { linkFotosEs, gerarToken } from "@/lib/video";
+import { linkFotosEs, gerarToken, type Foto } from "@/lib/video";
 import { liberacoes, ESPERA_FOTOS_MIN } from "@/lib/es-ofertas";
 
 /** Vídeo com letra (Order 1; o nome interno ficou "cartoon") mora na mesma tabela do vídeo de fotos, marcado em opcoes. */
 export function ehCartoon(opcoes: unknown): boolean {
   return !!opcoes && typeof opcoes === "object" && (opcoes as any).modelo === "cartoon";
+}
+
+/**
+ * Com qual versão da canção o vídeo com letra é feito: 1 = a original, 2 = a do outro
+ * ritmo (estilo extra). Um vídeo por música: a pessoa escolhe ao pedir pelo app
+ * (decisão do João, 2026-12-02) e a escolha fica em opcoes.versao. Sem marca = 1.
+ */
+export function versaoDoVideo(opcoes: unknown): 1 | 2 {
+  return ehCartoon(opcoes) && (opcoes as any).versao === 2 ? 2 : 1;
 }
 
 /*
@@ -129,6 +138,7 @@ export async function refazerVideoEs(pedidoId: string): Promise<string> {
   try {
     const v = await prisma.pedidoVideoEs.findUnique({ where: { pedido_id: pedidoId }, select: { producao: true, fotos: true, opcoes: true } });
     if (!v) return "sem_video";
+    if (versaoDoVideo(v.opcoes) === 2) return "outra_versao";   // feito com a música do outro ritmo: a principal nova não muda nada nele
     if (ehCartoon(v.opcoes)) return dispararCartoonEs(pedidoId, true);   // música nova → vídeo cartoon de novo
     if (!Array.isArray(v.fotos) || v.fotos.length === 0) return "sem_fotos";
     await prisma.pedidoVideoEs.update({
@@ -247,8 +257,9 @@ export async function dispararEstiloEs(pedidoId: string, forcar = false): Promis
 
 /*
   VÍDEO COM LETRA (Order 1 do checkout; Plus = + fotos) — fluxo n8n "ES - Vídeo Letra"
-  (ES_N8N_VIDEO_CARTOON_WEBHOOK_URL). SÓ a música principal vira vídeo: quem
-  dispara é o music_ready, nunca o up_music_ready da música do estilo extra.
+  (ES_N8N_VIDEO_CARTOON_WEBHOOK_URL). Um vídeo por música, feito com a versão que
+  a pessoa escolheu (versaoDoVideo): a original — dispara no music_ready — ou a do
+  outro ritmo — dispara no up_music_ready (dispararCartoonDaVersao2Es).
 
   Estados (PedidoVideoEs.producao):
     aguardando_musica  sem lookalike, esperando a música principal
@@ -257,24 +268,31 @@ export async function dispararEstiloEs(pedidoId: string, forcar = false): Promis
     renderizando → concluido | erro   (o n8n e o cartoon-render marcam)
 */
 
-/** Cria a linha do vídeo cartoon quando o pedido pago tem o bump. Idempotente. */
-export async function garantirVideoCartoonEs(pedidoId: string): Promise<string> {
+/**
+ * Cria a linha do vídeo cartoon quando o pedido pago tem o bump. Idempotente.
+ * `fotos` = as do livro da canção, quando ele já tem (pedido pelo app): o vídeo nasce
+ * com elas, não espera a pessoa e não manda o e-mail "sube tus fotos".
+ * `versao` = 2 quando a pessoa pediu o vídeo com a música do outro ritmo (só pelo app).
+ */
+export async function garantirVideoCartoonEs(pedidoId: string, fotos: Foto[] = [], versao: 1 | 2 = 1): Promise<string> {
   try {
     const p = await prisma.pedidoEs.findUnique({ where: { id: pedidoId }, select: { status: true, bump1: true, bump2: true, video: { select: { pedido_id: true } } } });
     if (!p) return "sem_pedido";
     const lib = liberacoes(p);
     if (!lib.video_cartoon) return "sem_bump";
     if (p.video) return "ja_existe";
+    const comFotos = lib.lookalike && fotos.length > 0;
     const v = await prisma.pedidoVideoEs.create({
       data: {
         pedido_id: pedidoId, token: gerarToken(),
-        opcoes: { modelo: "cartoon", lookalike: lib.lookalike },
-        producao: lib.lookalike ? "aguardando_fotos" : "aguardando_musica",
+        opcoes: { modelo: "cartoon", lookalike: lib.lookalike, ...(versao === 2 ? { versao: 2 } : {}) },
+        producao: comFotos ? "fotos_enviadas" : lib.lookalike ? "aguardando_fotos" : "aguardando_musica",
+        ...(comFotos ? { fotos: fotos as any, fotos_em: new Date() } : {}),
       },
       select: { token: true },
     });
     // lookalike: e-mail "sube tus fotos" com o link da página de fotos, na hora
-    if (lib.lookalike) await avisarVideoLiberadoEs(pedidoId, v.token);
+    if (lib.lookalike && !comFotos) await avisarVideoLiberadoEs(pedidoId, v.token);
     // a música pode já estar pronta (silver): tenta disparar agora
     await dispararCartoonEs(pedidoId);
     return "criado";
@@ -282,6 +300,12 @@ export async function garantirVideoCartoonEs(pedidoId: string): Promise<string> 
     console.error("[cartoon-es] falha ao criar o vídeo:", pedidoId, e?.message);
     return "erro";
   }
+}
+
+/** A música do outro ritmo ficou pronta: se o vídeo foi pedido com ela (versão 2) e estava esperando, sai agora. */
+export async function dispararCartoonDaVersao2Es(pedidoId: string): Promise<string | undefined> {
+  const v = await prisma.pedidoVideoEs.findUnique({ where: { pedido_id: pedidoId }, select: { opcoes: true } }).catch(() => null);
+  return v && versaoDoVideo(v.opcoes) === 2 ? dispararCartoonEs(pedidoId) : undefined;
 }
 
 /**
@@ -293,11 +317,12 @@ export async function dispararCartoonEs(pedidoId: string, forcar = false): Promi
   try {
     const v = await prisma.pedidoVideoEs.findUnique({
       where: { pedido_id: pedidoId },
-      select: { producao: true, fotos: true, opcoes: true, criado_em: true, pedido: { select: { status: true, link_audio: true } } },
+      select: { producao: true, fotos: true, opcoes: true, criado_em: true, pedido: { select: { status: true, link_audio: true, link_audio2: true } } },
     });
     if (!v || !ehCartoon(v.opcoes)) return "nao_cartoon";
     if (v.pedido.status !== "pago") return "nao_pago";
-    if (!v.pedido.link_audio) return "sem_musica";   // o music_ready dispara depois
+    // a música da versão escolhida: o music_ready (ou o up_music_ready, na versão 2) dispara depois
+    if (!(versaoDoVideo(v.opcoes) === 2 ? v.pedido.link_audio2 : v.pedido.link_audio)) return "sem_musica";
     const lookalike = !!(v.opcoes as any).lookalike;
     const temFotos = Array.isArray(v.fotos) && v.fotos.length > 0;
     const venceu = Date.now() - v.criado_em.getTime() > ESPERA_FOTOS_MIN * 60000;

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { FILTROS_ES } from "@/lib/es-resumo";
-import { refazerVideoEs, dispararEstiloEs, dispararCartoonEs } from "@/lib/video-es-producao";
+import { refazerVideoEs, dispararEstiloEs, dispararCartoonEs, versaoDoVideo } from "@/lib/video-es-producao";
 import { ESPERA_FOTOS_MIN } from "@/lib/es-ofertas";
 
 /**
@@ -126,13 +126,17 @@ export async function POST(req: NextRequest) {
     const { coluna } = ETAPAS[etapa];
     const pedidos = await prisma.pedidoEs.findMany({
       where: ondeTravado(etapa) as any,
-      select: { id: true, [coluna]: true } as any,
+      select: { id: true, [coluna]: true, link_audio2: true, video: { select: { opcoes: true } } } as any,
       orderBy: { criado_em: "asc" },
       take: LOTE,
     }) as any[];
 
     saida[etapa] = [];
     for (const p of pedidos) {
+      /* vídeo pedido com a música do outro ritmo (versão 2) que ainda não chegou: não está travado,
+         está esperando — quem dispara é o up_music_ready. (No código e não no filtro: o filtro de
+         JSON do banco deixa de fora as linhas sem a marca "versao", que são quase todas.) */
+      if (etapa === "cartoon" && !p.link_audio2 && versaoDoVideo(p.video?.opcoes) === 2) continue;
       const tentativa = Number(p[coluna] ?? 0) + 1;
       if (simular) { saida[etapa].push({ id: p.id, tentativa, resultado: "simulado" }); continue; }
       // Conta antes de disparar: se o n8n travar, não fica tentando pra sempre

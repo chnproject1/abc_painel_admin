@@ -1,19 +1,21 @@
 import { prisma } from "@/lib/prisma";
 import { liberacoes, type OfertasEs } from "@/lib/es-ofertas";
+import { LIBRO_PRODUTO, temLibro } from "@/lib/libro";
 
 /**
- * Extras de uma música pedidos PELO APP: o vídeo com a letra e a mesma canção
- * em outro ritmo. Regras num lugar só — a rota que grava (/api/app/extra) e a
+ * Extras de uma música pedidos PELO APP: o vídeo com a letra, a mesma canção
+ * em outro ritmo e o livro da canção (lib/libro.ts). Regras num lugar só — a rota que grava (/api/app/extra) e a
  * que lista as músicas (/api/app/musicas) usam as mesmas.
  *
  * Um de cada por música: são os espaços que o pedido já tem (o vídeo em
- * PedidoVideoEs, o ritmo nas colunas da "música 2"). Não contam na cota de 15
+ * PedidoVideoEs, o ritmo nas colunas da "música 2", o livro na linha da página
+ * no Supabase). Não contam na cota de 15
  * canções do abcPremium.
  *
  * No registro bruto (`upsell`) entram com NOME PRÓPRIO, pra o painel saber que
  * vieram do app e não do funil.
  */
-export const PRODUTO_APP = { video: "video_app", estilo: "estilo_app" } as const;
+export const PRODUTO_APP = { video: "video_app", estilo: "estilo_app", libro: LIBRO_PRODUTO } as const;
 export type ExtraApp = keyof typeof PRODUTO_APP;
 
 /** Os mesmos estilos que o funil oferece no "estilo extra" (QUIZ ES V3, ESTILOS_EXTRA). */
@@ -31,6 +33,7 @@ export function podePedir(p: PedidoExtras): Record<ExtraApp, boolean> {
     video: entregue && !p.video && !lib.video_cartoon && !lib.video,
     // o 2º produto do funil antigo (vídeo de fotos) usa as mesmas colunas do estilo
     estilo: entregue && !lib.estilo && !lib.video && p.up2_status !== "pago" && !p.estilo2,
+    libro: entregue && !temLibro(p.upsell),
   };
 }
 

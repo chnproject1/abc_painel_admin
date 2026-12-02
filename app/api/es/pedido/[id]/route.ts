@@ -4,8 +4,10 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { selectPorRoleUs } from "@/lib/columns";
 import { linkFotosEs, linkVerVideoEs, urlPublica } from "@/lib/video";
-import { ehCartoon } from "@/lib/video-es-producao";
+import { ehCartoon, versaoDoVideo } from "@/lib/video-es-producao";
 import { ofertasPorProduto, liberacoes } from "@/lib/es-ofertas";
+import { uuidDoLink } from "@/lib/presentes";
+import { LIBRO_PRODUTO, temLibro, librosDe, estadoLibro, linkLibro } from "@/lib/libro";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await getServerSession(authOptions);
@@ -33,17 +35,30 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     link: linkFotosEs(v.token), ver_link: linkVerVideoEs(v.token), video_url: urlPublica(v.video_path),
     // vídeo cartoon (order bump) ou vídeo com fotos (funil antigo)
     cartoon: ehCartoon(v.opcoes), lookalike: ehCartoon(v.opcoes) && !!(v.opcoes as any).lookalike,
+    versao: versaoDoVideo(v.opcoes),   // 1 = com a canção original · 2 = com a do outro ritmo (escolha da pessoa no app)
   } : null;
   /* Por qual oferta (up1…ds4) cada produto entrou — funil novo e anterior.
      Calculado aqui porque a lista bruta (`upsell`) só vai pro admin. */
   const bruto = await prisma.pedidoEs.findUnique({ where: { id }, select: {
     status: true, up1_status: true, up2_status: true, ds_status: true, estilo2: true,
-    bump1: true, bump2: true, upsell: true, upsell_erro: true, criado_em: true } });
+    bump1: true, bump2: true, upsell: true, upsell_erro: true, criado_em: true, upsell_amount: true, link_pagina: true } });
   /* Produtos que não existem mais (vídeo com fotos, "músicas 2 e 3" dos EUA)
      não cabem nos 3 quadros: esses pedidos ficam com o quadro antigo. */
   const legado = bruto && (liberacoes(bruto).video || /(^|,)versoes(,|$)/.test(bruto.upsell ?? ""));
   const ofertas_novas = bruto && !legado ? ofertasPorProduto(bruto) : null;
-  return NextResponse.json({ ...pedido, video, ofertas_novas });
+  /* Livro da canção (vendido pelo app): o estado mora na linha da página, no Supabase.
+     valor = o da venda, na mesma posição da lista `upsell` (0 = pedido por assinante do abcPremium). */
+  let libro = null;
+  if (bruto && temLibro(bruto.upsell)) {
+    const uuid = uuidDoLink(bruto.link_pagina), l = uuid ? (await librosDe([uuid]))[uuid] : null;
+    const pos = String(bruto.upsell ?? "").split(",").map((x) => x.trim()).indexOf(LIBRO_PRODUTO);
+    libro = {
+      estado: l ? estadoLibro(l) : "fotos", fotos_qtd: l?.fotos.length ?? 0, textos_qtd: l?.textos.length ?? 0,
+      link: l && estadoLibro(l) === "pronto" ? linkLibro(bruto.link_pagina ?? "", uuid) : "",
+      valor: Number(String(bruto.upsell_amount ?? "").split(",")[pos]) || 0,
+    };
+  }
+  return NextResponse.json({ ...pedido, video, ofertas_novas, libro });
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

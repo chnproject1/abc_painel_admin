@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { gerarToken, linkFotosEs, linkVerVideoEs, urlPublica } from "@/lib/video";
 import { liberacoes, dsFoiOfertado, montarPlanoEs, dsTipoDe, OFERTA_DO_PRODUTO, funilNovoEs } from "@/lib/es-ofertas";
-import { avisarVideoLiberadoEs, dispararPaginaEs, dispararEstiloEs, garantirVideoCartoonEs, ehCartoon } from "@/lib/video-es-producao";
+import { avisarVideoLiberadoEs, dispararPaginaEs, dispararEstiloEs, garantirVideoCartoonEs, ehCartoon, versaoDoVideo } from "@/lib/video-es-producao";
 import { marcarRastreio } from "@/lib/es-rastreio";
 import { corrigirEmail } from "@/lib/email-corrigir";
-import { garantirLinkApp, linkEdicaoPagina } from "@/lib/app-link";
+import { garantirLinkApp } from "@/lib/app-link";
 
 /**
  * Entrada de pedidos da operação ES (LATAM) (model PedidoEs).
@@ -174,6 +174,7 @@ function derivarOfertas(linha: {
       return;
     }
     if (p === "video_app") return;
+    if (p === "libro_app") return;   // livro da canção (lib/libro.ts): mora no Supabase, não mexe em coluna nenhuma daqui
     if (p in OFERTA_DO_PRODUTO) return;   // video_up / video_ds: bump1
     if (produto === "pagina") {
       out.up1_status = "pago";
@@ -314,6 +315,19 @@ export async function GET(req: NextRequest) {
       bump2: p.bump2, bump2_valor: p.bump2_valor,
       entrega_video_cartoon: lib.video_cartoon && !!p.video && ehCartoon(p.video.opcoes),
       video_lookalike:       lib.lookalike,
+      /* Com qual versão da canção o vídeo é feito (1 = original, 2 = a do outro ritmo) e os
+         dados DELA — é isto que o fluxo "ES - Vídeo Letra" usa. Na versão 2 não há o código
+         da tarefa da Suno (o portal não guarda): o fluxo tira os tempos da letra pelo áudio. */
+      ...(() => {
+        const v2 = versaoDoVideo(p.video?.opcoes) === 2;
+        return {
+          video_versao:       v2 ? 2 : 1,
+          video_musica_url:   v2 ? p.link_audio2 : p.link_audio,
+          video_estilo:       v2 ? p.estilo2 : p.estilo,
+          video_song_id:      v2 ? p.song_id2 : p.song_id,
+          video_suno_task_id: v2 ? null : p.suno_task_id,
+        };
+      })(),
       video_fotos:           p.video && ehCartoon(p.video.opcoes) && Array.isArray(p.video.fotos)
                                ? (p.video.fotos as any[]).map((f) => urlPublica(f.path)).filter(Boolean) : [],
       ds_tipo: p.ds_status === "pago" ? dsTipoDe(p) : null,
@@ -337,8 +351,10 @@ export async function GET(req: NextRequest) {
       link_audio:   p.link_audio,
       link_mp4:     p.link_mp4,
       link_app:     p.link_app,   // app (abcmusic-app): link com token pra criar a senha
-      // página personalizada: link de EDIÇÃO (só da dona) — o n8n põe no e-mail de entrega
-      link_pagina_editar: linkEdicaoPagina(p.link_pagina || p.link_basica),
+      // Era o link de EDIÇÃO da página (…?editar=<token>). Desde 2026-12-01 a foto se troca
+      // só no app, e a página não tem modo de edição: o campo continua existindo, com o link
+      // comum, pra um e-mail do n8n que ainda o use não sair com link vazio.
+      link_pagina_editar: p.link_pagina || p.link_basica || null,
       data_entrega: p.data_entrega,
       entrega_email: p.entrega_email,
       pagina_entrega_email: p.pagina_entrega_email,

@@ -4,8 +4,8 @@
  * Mesma lógica de /api/es/pedido/[id]/capa (painel), num lugar só.
  */
 export const SUPA = (process.env.SUPABASE_PUBLIC_URL || "https://baltzukuszagxcgkfrpi.supabase.co").replace(/\/$/, "");
-const chave = () => process.env.SUPABASE_SERVICE_KEY || "";
-const auth = () => ({ apikey: chave(), Authorization: `Bearer ${chave()}` });
+export const chave = () => process.env.SUPABASE_SERVICE_KEY || "";
+export const auth = () => ({ apikey: chave(), Authorization: `Bearer ${chave()}` });
 
 export function uuidDoLink(link?: string | null): string {
   const u = String(link || "").split("?")[0].replace(/\/+$/, "").split("/").pop() || "";
@@ -39,15 +39,24 @@ export async function trocarCapa(uuid: string, foto: Buffer): Promise<{ ok: true
   if (!ext) return { ok: false, erro: "nao_e_imagem" };
   const tipo = { jpg: "image/jpeg", png: "image/png", webp: "image/webp" }[ext];
   const caminho = `capas/${uuid}-${Date.now()}.${ext}`;
+  /* Cada passo tem o SEU tempo-limite e o SEU nome no erro. O app espera 8 s pela resposta
+     toda: sem isto, um Supabase lento deixava o pedido pendurado e o app só via "tempo
+     esgotado", sem dizer se parou no envio da foto ou na troca do endereço (2026-12-01). */
+  const t0 = Date.now();
   const up = await fetch(`${SUPA}/storage/v1/object/musicas/${caminho}`, {
     method: "POST", headers: { ...auth(), "Content-Type": tipo, "x-upsert": "true" }, body: new Uint8Array(foto),
-  });
+    signal: AbortSignal.timeout(5000),
+  }).catch(() => null);
+  const tUp = Date.now() - t0;
+  if (!up) { console.error(`[capa] envio da foto não respondeu em ${tUp} ms (${foto.length} bytes)`); return { ok: false, erro: "upload tempo" }; }
   if (!up.ok) return { ok: false, erro: `upload ${up.status}` };
   const cover_url = `${SUPA}/storage/v1/object/public/musicas/${caminho}`;
   const r = await fetch(`${SUPA}/rest/v1/presentes?uuid=eq.${encodeURIComponent(uuid)}`, {
     method: "PATCH", headers: { ...auth(), "Content-Type": "application/json", Prefer: "return=representation" },
-    body: JSON.stringify({ cover_url }),
-  });
+    body: JSON.stringify({ cover_url }), signal: AbortSignal.timeout(2500),
+  }).catch(() => null);
+  console.log(`[capa] foto ${foto.length} bytes · envio ${tUp} ms · página ${Date.now() - t0 - tUp} ms`);
+  if (!r) return { ok: false, erro: "pagina tempo" };
   const linhas = r.ok ? await r.json().catch(() => []) : [];
   if (!r.ok || !Array.isArray(linhas) || !linhas.length) return { ok: false, erro: `pagina ${r.status}` };
   return { ok: true, cover_url };

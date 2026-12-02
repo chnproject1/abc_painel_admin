@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { linkFotosEs, linkVerVideoEs, urlPublica } from "@/lib/video";
 import { liberacoes } from "@/lib/es-ofertas";
 import { marcarRastreio } from "@/lib/es-rastreio";
-import { dispararProducaoVideoEs, refazerVideoEs, dispararPaginaEs, dispararEstiloEs } from "@/lib/video-es-producao";
+import { dispararProducaoVideoEs, refazerVideoEs, dispararPaginaEs, dispararEstiloEs, dispararCartoonDaVersao2Es } from "@/lib/video-es-producao";
 
 /**
  * Callbacks das automações da operação ES (LATAM) (model PedidoEs).
@@ -390,13 +390,15 @@ export async function POST(req: NextRequest) {
       const song = txt(data.song_id);
       // a música refeita sobrescreve o mesmo MP3 (link igual): o song_id novo é o que denuncia a troca
       const regenerada = Boolean(antes?.link_audio && novo && (novo !== antes.link_audio || (song && song !== antes.song_id)));
-      // vídeo de fotos (funil antigo) ou vídeo cartoon (bump) — os dois só da música PRINCIPAL;
-      // o up_music_ready (música do estilo extra) nunca dispara vídeo
+      // vídeo de fotos (funil antigo) ou vídeo cartoon (bump) — da música PRINCIPAL, a não ser
+      // que a pessoa tenha pedido o vídeo com a do outro ritmo (aí quem dispara é o up_music_ready, abaixo)
       if (lib.video || lib.video_cartoon) video_disparo = regenerada ? await refazerVideoEs(id) : await dispararProducaoVideoEs(id);
       if (lib.pagina) pagina_disparo = await dispararPaginaEs(id, regenerada);
       // O estilo usa a letra, não o MP3: regenerar a música 1 não refaz o estilo
       if (lib.estilo && !regenerada) estilo_disparo = await dispararEstiloEs(id);
     }
+    /* a música do outro ritmo chegou: o vídeo pedido com ela (versão 2), se estava esperando, sai agora */
+    if (action === "up_music_ready" && lib.video_cartoon) video_disparo = await dispararCartoonDaVersao2Es(id);
 
     /* Silver (entrega em 30 min): erro no envio → envio pelo e-mail de suporte NA
        HORA, sem esperar as 3 tentativas de 30 em 30 min do reprocessamento. */

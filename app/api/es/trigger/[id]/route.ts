@@ -3,11 +3,15 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { avisarVideoLiberadoEs, dispararEstiloEs, dispararCartoonEs, ehCartoon } from "@/lib/video-es-producao";
+import { gerarToken } from "@/lib/video";
+import { uuidDoLink } from "@/lib/presentes";
+import { temLibro, refazerTextos, pedirFotosDeNovo } from "@/lib/libro";
 
 /**
  * Aciona os fluxos n8n da operação ES (LATAM) a partir do painel.
  *
- *   POST /api/es/trigger/<id>   body: { "tipo": "principal" | "upsell" | "envio" | "envio_smtp" | "video" | "confirmacao_video" }
+ *   POST /api/es/trigger/<id>   body: { "tipo": "principal" | "upsell" | "envio" | "envio_smtp" | "video" | "confirmacao_video"
+ *                                              | "libro_textos" | "libro_fotos" }   (os dois do livro não passam pelo n8n)
  *
  * Uma rota só, com o fluxo escolhido pelo `tipo`, porque as três fazem a mesma
  * coisa: confere que o pedido existe em PedidoEs e repassa o id ao webhook.
@@ -84,6 +88,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ ok: true, tipo: "confirmacao_video", id });
   }
 
+  /* LIVRO DA CANÇÃO (lib/libro.ts): o cliente não altera nada depois de pronto — refazer é aqui.
+       libro_textos → a IA escreve os textos de novo, com as mesmas fotos
+       libro_fotos  → tira as fotos: no app o cliente volta a ver "Faltan tus fotos" e envia outras */
+  if (body?.tipo === "libro_textos" || body?.tipo === "libro_fotos") {
+    const p = await prisma.pedidoEs.findUnique({ where: { id }, select: { upsell: true, link_pagina: true, letra: true, nome: true } });
+    const uuid = p && temLibro(p.upsell) ? uuidDoLink(p.link_pagina) : "";
+    if (!p || !uuid) return NextResponse.json({ error: "Este pedido não tem o livro da canção" }, { status: 409 });
+    try {
+      const l = body.tipo === "libro_textos" ? await refazerTextos(uuid, p.letra ?? "", p.nome) : await pedirFotosDeNovo(uuid, gerarToken());
+      if (!l) return NextResponse.json({ error: "O livro ainda não foi aberto, ou o Supabase não respondeu" }, { status: 502 });
+      return NextResponse.json({ ok: true, tipo: body.tipo, id });
+    } catch (e: any) {
+      return NextResponse.json({ error: `Não deu pra refazer os textos: ${String(e?.message ?? e).slice(0, 200)}` }, { status: 502 });
+    }
+  }
+
   const tipo: Tipo = body?.tipo ?? "principal";
   if (!(tipo in FLUXOS)) {
     return NextResponse.json(
@@ -128,7 +148,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (tipo === "video" && pedido.video && ehCartoon(pedido.video.opcoes)) {
     const r = await dispararCartoonEs(id, true);
     if (r !== "disparado") {
-      const msg = r === "sem_musica" ? "A música principal ainda não foi gerada — o vídeo sai depois dela"
+      const msg = r === "sem_musica" ? "A música deste vídeo (a principal, ou a do outro ritmo se ele foi pedido com ela) ainda não foi gerada — o vídeo sai depois dela"
         : r === "nao_pago" ? "Pedido não está pago"
         : r === "sem_url" ? "Webhook não configurado (falta a variável ES_N8N_VIDEO_CARTOON_WEBHOOK_URL)"
         : `Não deu pra disparar o vídeo com letra (${r})`;

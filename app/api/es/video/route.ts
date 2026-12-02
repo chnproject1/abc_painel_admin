@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { TOKEN_RE, validarFotos } from "@/lib/video";
 import { dispararProducaoVideoEs, ehCartoon } from "@/lib/video-es-producao";
+import { uuidDoLink } from "@/lib/presentes";
+import { temLibro, fotosDoVideoParaLibro, completarLibro } from "@/lib/libro";
 
 /*
   API da tabela PedidoVideoEs pras páginas /fotos-es e /video-es.
@@ -108,6 +110,13 @@ export async function POST(req: NextRequest) {
     // Fotos chegaram: se a música já está pronta, o vídeo entra em produção agora.
     // Senão, quem dispara é o music_ready (ver lib/video-es-producao.ts).
     const producao_disparo = await dispararProducaoVideoEs(atualizado.pedido_id);
+    /* livro da canção esperando as fotos: usa as mesmas (cópia). Em segundo plano e sem
+       lançar — nada do livro pode atrapalhar o vídeo. */
+    void (async () => {
+      const ped = await prisma.pedidoEs.findUnique({ where: { id: atualizado.pedido_id }, select: { upsell: true, link_pagina: true, letra: true, nome: true } });
+      const uuid = ped && temLibro(ped.upsell) ? uuidDoLink(ped.link_pagina) : "";
+      if (uuid && (await fotosDoVideoParaLibro(uuid, v.fotos))) await completarLibro(uuid, ped!.letra ?? "", ped!.nome);
+    })().catch((e) => console.error("[es/video] fotos não foram pro livro:", atualizado.pedido_id, e?.message));
     return NextResponse.json({ success: true, producao: atualizado.producao, fotos_qtd: v.fotos.length, producao_disparo });
   }
 

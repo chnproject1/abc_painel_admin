@@ -79,7 +79,10 @@ interface PedidoEs {
     atualizado_em?: string | null; criado_em?: string | null;
     link: string; ver_link: string; video_url?: string | null;
     cartoon?: boolean; lookalike?: boolean;   // vídeo com letra (Order 1) / + fotos (Plus)
+    versao?: 1 | 2;                           // 2 = feito com a música do outro ritmo (escolha no app)
   } | null;
+  /* livro da canção (vendido pelo app); null = este pedido não tem */
+  libro?: { estado: "fotos" | "criando" | "pronto"; fotos_qtd: number; textos_qtd: number; link: string; valor: number } | null;
   /* funil de 2026-10-30: por qual oferta (up1…ds4) cada produto entrou; null = funil antigo */
   ofertas_novas?: { novo: boolean; video: string | null; pagina: string | null; estilo: string | null } | null;
   bump1?: string | null; bump1_valor?: string | null;   // order bump 1 (vídeo com letra, Plus = + fotos)
@@ -206,6 +209,13 @@ export default function PedidoEsPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Erro ao acionar");
+      /* livro: não vai pra produção — a tela só relê como ele ficou */
+      if (tipo === "libro_textos" || tipo === "libro_fotos") {
+        const d = await fetch(`/api/es/pedido/${id}`).then(r => r.json()).catch(() => null);
+        if (d && "libro" in d) setPedido(prev => prev ? { ...prev, libro: d.libro } : prev);
+        mostrarToast("ok", tipo === "libro_textos" ? "Textos do livro refeitos." : "Fotos retiradas: o cliente escolhe outras no app.");
+        return;
+      }
       mostrarToast("ok", tipo === "envio" || tipo === "envio_smtp" || tipo === "confirmacao_video" ? "Enviado ao cliente." : "Enviado para produção.");
     } catch (e: any) {
       mostrarToast("erro", e.message || "Erro ao acionar o fluxo.");
@@ -322,6 +332,10 @@ export default function PedidoEsPage() {
             )}
             <OfertaBox titulo="Downsell"      descricao={dsTipo ? DS_ROTULO[dsTipo] : (temExtras ? "Página + músicas" : "O que faltou")} status={pedido.ds_status}  valor={usd(pedido.ds_valor)} rastreado={isAdmin ? pedido.ds_rastreado : undefined} />
             </>)}
+            {pedido.libro && (
+              <OfertaBox titulo="Libro de recuerdos" descricao="Comprado no app" status="pago"
+                valor={pedido.libro.valor ? usd(String(pedido.libro.valor)) : "abcPremium (sem cobrança)"} />
+            )}
           </div>
         </section>
 
@@ -593,7 +607,7 @@ export default function PedidoEsPage() {
           return (
             <section className={`rounded-xl border p-5 ${e.chave === "erro" ? "bg-red-50 border-red-200" : e.chave === "pendente_envio" ? "bg-yellow-50 border-yellow-200" : "bg-white border-gray-200"}`}>
               <div className="flex items-start justify-between gap-3 mb-4">
-                <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide">{pedido.video?.cartoon ? `🎬 Vídeo com letra${pedido.video.lookalike ? " + fotos" : ""}` : "🎬 Vídeo (upsell)"}</h2>
+                <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide">{pedido.video?.cartoon ? `🎬 Vídeo com letra${pedido.video.lookalike ? " + fotos" : ""}${pedido.video.versao === 2 ? ` · versão 2 (${pedido.estilo2 || "outro ritmo"})` : ""}` : "🎬 Vídeo (upsell)"}</h2>
                 <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${e.cor}`}>{e.rotulo}</span>
               </div>
               <p className={`text-sm mb-4 ${e.chave === "erro" ? "text-red-700" : e.chave === "pendente_envio" ? "text-yellow-800" : "text-gray-600"}`}>{e.detalhe}</p>
@@ -647,6 +661,46 @@ export default function PedidoEsPage() {
               {e.chave === "pendente_envio" && (
                 <p className="text-xs text-yellow-800 mt-3">Vídeo pronto e o e-mail não saiu. Use "Enviar ao cliente" ou mande o link da página do vídeo para <span className="font-mono">{pedido.email?.split("?")[0]}</span>.</p>
               )}
+            </section>
+          );
+        })()}
+
+        {/* Livro da canção (vendido pelo app). O cliente não altera nada depois de
+            pronto: se ele pedir, a equipe refaz por aqui. */}
+        {pedido.libro && (() => {
+          const l = pedido.libro!;
+          const e = l.estado === "pronto"
+            ? { rotulo: "Pronto", cor: "bg-avocado-100 text-avocado-700", detalhe: "O livro está no ar, na página do cliente e no app." }
+            : l.estado === "criando"
+              ? { rotulo: "Criando", cor: "bg-blue-100 text-blue-700", detalhe: "As fotos chegaram; os textos estão sendo escritos. Se ficar assim por mais de alguns minutos, use \"Refazer os textos\"." }
+              : { rotulo: "Esperando as fotos", cor: "bg-yellow-100 text-yellow-800", detalhe: "O cliente ainda não escolheu as fotos no app (de 4 a 15)." };
+          return (
+            <section className="rounded-xl border p-5 bg-white border-gray-200">
+              <div className="flex items-start justify-between gap-3 mb-4">
+                <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide">📖 Libro de recuerdos</h2>
+                <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${e.cor}`}>{e.rotulo}</span>
+              </div>
+              <p className="text-sm mb-4 text-gray-600">{e.detalhe}</p>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-4">
+                <Campo label="Venda" valor={l.valor ? `Pago · ${usd(String(l.valor))} (app)` : "abcPremium (sem cobrança)"} />
+                <Campo label="Fotos" valor={l.fotos_qtd ? `${l.fotos_qtd} enviadas` : "nenhuma"} />
+                <Campo label="Textos" valor={l.textos_qtd ? `${l.textos_qtd} escritos` : "ainda não"} />
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {l.link && <LinkBtn href={l.link} label="📖 Ver o livro" />}
+                <button disabled={!!acionando}
+                  onClick={() => { if (confirm("Refazer os textos do livro? Os textos atuais são trocados por novos, escritos a partir da letra.")) acionar("libro_textos"); }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-50 text-gray-700 text-sm font-medium transition-colors">
+                  {acionando === "libro_textos" ? "Refazendo..." : "✍️ Refazer os textos"}
+                </button>
+                {l.fotos_qtd > 0 && (
+                  <button disabled={!!acionando}
+                    onClick={() => { if (confirm("Pedir as fotos de novo? O livro sai do ar até o cliente escolher outras fotos no app.")) acionar("libro_fotos"); }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-50 text-gray-700 text-sm font-medium transition-colors">
+                    {acionando === "libro_fotos" ? "Retirando..." : "🖼️ Pedir fotos de novo"}
+                  </button>
+                )}
+              </div>
             </section>
           );
         })()}
