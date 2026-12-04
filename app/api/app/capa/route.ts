@@ -5,7 +5,8 @@ import { uuidDoLink, trocarCapa } from "@/lib/presentes";
 
 /**
  * O CLIENTE troca a foto de capa da página da música dele (pelo app).
- *   POST { email, pedido_id, foto_base64 }   (x-app-secret)
+ *   POST { email, pedido_id, foto_base64, cod? }   (x-app-secret)
+ *   cod: código da tentativa, vai no nome da foto (ver trocarCapa)
  * O e-mail vem da SESSÃO do app (não da tela). Só troca se o pedido for
  * dessa pessoa e estiver pago. A foto chega reduzida pelo celular (JPG
  * ~1080 px); aqui confere que é imagem de verdade e o tamanho (até 5 MB).
@@ -27,7 +28,7 @@ export async function POST(req: NextRequest) {
   const uuid = uuidDoLink(p.link_pagina) || uuidDoLink(p.link_basica);
   if (!uuid) return NextResponse.json({ error: "sem_pagina" }, { status: 409 });
 
-  const r = await trocarCapa(uuid, foto);
+  const r = await trocarCapa(uuid, foto, String(b.cod || ""));
   if (!r.ok) return NextResponse.json({ error: r.erro }, { status: r.erro === "nao_e_imagem" ? 400 : 502 });
   return NextResponse.json({ ok: true, cover_url: r.cover_url });
 }

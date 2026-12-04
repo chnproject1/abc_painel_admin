@@ -32,13 +32,16 @@ export function tipoDaImagem(b: Buffer): "jpg" | "png" | "webp" | null {
   return null;
 }
 
-/** Sobe a foto (nome novo: o navegador não fica com a capa antiga em cache) e troca o cover_url. */
-export async function trocarCapa(uuid: string, foto: Buffer): Promise<{ ok: true; cover_url: string } | { ok: false; erro: string }> {
+/** Sobe a foto (nome novo: o navegador não fica com a capa antiga em cache) e troca o cover_url.
+ *  `cod`: código que o app gera a cada "Guardar" e que vai no nome do arquivo. Se a resposta
+ *  se perder, o app relê a conta e só aceita a capa com o código DELE (não a de uma tentativa
+ *  anterior que terminou de gravar depois — 2026-12-04). */
+export async function trocarCapa(uuid: string, foto: Buffer, cod = ""): Promise<{ ok: true; cover_url: string } | { ok: false; erro: string }> {
   if (!chave()) return { ok: false, erro: "SUPABASE_SERVICE_KEY ausente" };
   const ext = tipoDaImagem(foto);
   if (!ext) return { ok: false, erro: "nao_e_imagem" };
   const tipo = { jpg: "image/jpeg", png: "image/png", webp: "image/webp" }[ext];
-  const caminho = `capas/${uuid}-${Date.now()}.${ext}`;
+  const caminho = `capas/${uuid}-${Date.now()}${/^[a-z0-9]{6,12}$/.test(cod) ? "-" + cod : ""}.${ext}`;
   /* Cada passo tem o SEU tempo-limite e o SEU nome no erro. O app espera 8 s pela resposta
      toda: sem isto, um Supabase lento deixava o pedido pendurado e o app só via "tempo
      esgotado", sem dizer se parou no envio da foto ou na troca do endereço (2026-12-01). */
