@@ -21,6 +21,16 @@ import { prisma } from "@/lib/prisma";
  * e envia o e-mail. O link leva ao funil de recuperação do site (?p=<id>):
  * "¿Qué te detuvo?" → resolve o motivo (letra, estilo, dúvida...) → oferta
  * única (Silver, entrega hoje, US$9) → upsells.
+ *
+ * V3 COM A PRÉVIA (2026-12-03): pedido do quiz V3 que já tem a música gravada
+ * (funil 'abc-es-v3' + suno_task_id) vai com `previa: true` e o link do PRÓPRIO
+ * quiz V3 (?p=<id>): abre na prévia que a pessoa ouviu, com o mesmo desconto, e
+ * ela recebe essa música (e o app). V3 sem música gravada segue o caminho de cima.
+ *
+ * PREÇO NO E-MAIL: `preco` / `preco_de` vão escritos na moeda do país do pedido
+ * ("$169 MXN" / "$229 MXN"), lidos do mesmo site que vai cobrar (/api/precos).
+ * Sem país ou sem resposta do site, vão VAZIOS — e o e-mail sai sem número.
+ *
  * Se o n8n não responder, volta pra 0 e tenta de novo na próxima rodada.
  */
 
@@ -32,10 +42,48 @@ const INTERVALO_MS = 3000;  // entre um disparo e outro: no máximo ~10 execuç�
 
 /* Oferta da recuperação — a mesma de create-checkout-session.mjs (site ES):
    o Silver (entrega hoje) pelo preço do Basic, pra todo mundo. Aqui é só o
-   que vai escrito no e-mail; quem cobra é o site. */
-const OFERTA = { preco: "US$9", preco_de: "US$12", entrega: "hoy" };
-
+   que vai escrito no e-mail; quem cobra é o site (o de recuperação, ou o quiz V3). */
 const SITE = (process.env.ES_SITE_URL || "https://abcmusic-quiz-es.netlify.app").replace(/\/+$/, "");
+const QUIZ_V3 = (process.env.ES_PREMIUM_URL || "https://abcmusic-es-quiz-v3.netlify.app").replace(/\/+$/, "");
+const FUNIL_V3 = "abc-es-v3";
+
+/* Como o site escreve cada moeda (MOEDAS_TELA / dinheiro() do index.html do quiz). */
+const MOEDAS: Record<string, { antes?: string; depois?: string; loc: string; codigo?: boolean }> = {
+  usd: { antes: "US$", loc: "en-US" }, brl: { antes: "R$", loc: "pt-BR" }, eur: { depois: " €", loc: "es-ES" },
+  mxn: { antes: "$", loc: "es-MX", codigo: true }, cop: { antes: "$", loc: "es-CO", codigo: true },
+  clp: { antes: "$", loc: "es-CL", codigo: true }, ars: { antes: "$", loc: "es-AR", codigo: true },
+  uyu: { antes: "$", loc: "es-UY", codigo: true }, pen: { antes: "S/ ", loc: "es-PE" },
+  pyg: { antes: "₲ ", loc: "es-PY" }, bob: { antes: "Bs ", loc: "es-BO" }, gtq: { antes: "Q", loc: "es-GT" },
+  hnl: { antes: "L ", loc: "es-HN" }, nio: { antes: "C$", loc: "es-NI" }, crc: { antes: "₡", loc: "es-CR" },
+  dop: { antes: "RD$", loc: "es-DO" },
+};
+function dinheiro(valor: number, moeda: string): string {
+  const m = MOEDAS[moeda];
+  const inteiro = Math.abs(valor - Math.round(valor)) < 0.005;
+  const num = new Intl.NumberFormat(m.loc, { minimumFractionDigits: inteiro ? 0 : 2, maximumFractionDigits: 2 }).format(valor);
+  return (m.antes || "") + num + (m.depois || "") + (m.codigo ? " " + moeda.toUpperCase() : "");
+}
+
+/* O preço da recuperação (basic) e o cheio (silver) no país do pedido, perguntados ao
+   site que vai cobrar. Qualquer dúvida — país que não é um código de 2 letras ('LATAM'),
+   site fora, moeda que não sabemos escrever — devolve vazio: melhor sem número que errado. */
+const SEM_PRECO = { preco: "", preco_de: "" };
+async function precosDe(site: string, pais: string | null, vistos: Map<string, typeof SEM_PRECO>) {
+  const cc = String(pais || "").toUpperCase();
+  if (!/^[A-Z]{2}$/.test(cc)) return SEM_PRECO;
+  const chave = site + "|" + cc;
+  if (!vistos.has(chave)) {
+    let achado = SEM_PRECO;
+    try {
+      const r = await fetch(`${site}/api/precos?previa=1&pais=${cc}`, { signal: AbortSignal.timeout(6000) });
+      const d = await r.json();
+      const por = Number(d?.precos?.basic), de = Number(d?.precos?.silver);
+      if (r.ok && d?.pais === cc && MOEDAS[d.moeda] && por > 0 && de > por) achado = { preco: dinheiro(por, d.moeda), preco_de: dinheiro(de, d.moeda) };
+    } catch { /* fica sem número */ }
+    vistos.set(chave, achado);
+  }
+  return vistos.get(chave)!;
+}
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const limpaEmail = (e?: string | null) => String(e || "").split("?")[0].trim().toLowerCase();
 const pausa = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -70,7 +118,7 @@ export async function POST(req: NextRequest) {
       recuperacao: 0,
       data_pedido: { lt: new Date(agora - ESPERA_MIN * 60000), gte: new Date(agora - JANELA_DIAS * 86400000) },
     },
-    select: { id: true, nome: true, email: true, plano: true, data_pedido: true },
+    select: { id: true, nome: true, email: true, plano: true, data_pedido: true, pais: true, funil: true, suno_task_id: true },
     orderBy: { data_pedido: "asc" },
   });
 
@@ -90,17 +138,22 @@ export async function POST(req: NextRequest) {
     return true;
   });
 
-  const enviados: { id: string; email: string; resultado: string }[] = [];
+  const enviados: { id: string; email: string; resultado: string; previa?: boolean; preco?: string }[] = [];
+  const precosVistos = new Map<string, typeof SEM_PRECO>();
   for (const c of fila.slice(0, LOTE)) {
     const email = limpaEmail(c.email);
+    const previa = c.funil === FUNIL_V3 && !!c.suno_task_id;   // V3 com a música já gravada
+    const site = previa ? QUIZ_V3 : SITE;
     const corpo = {
       pedido_id: c.id,
       email,
       nome: String(c.nome || "").trim().split(" ")[0],   // homenageado
-      ...OFERTA,
-      link: `${SITE}/?p=${encodeURIComponent(c.id)}`,
+      ...(await precosDe(site, c.pais, precosVistos)),
+      entrega: "hoy",
+      previa,
+      link: `${site}/?p=${encodeURIComponent(c.id)}`,
     };
-    if (simular) { enviados.push({ id: c.id, email, resultado: "simulado" }); continue; }
+    if (simular) { enviados.push({ id: c.id, email, resultado: "simulado", previa, preco: corpo.preco }); continue; }
 
     // Marca antes: se a rodada seguinte começar no meio desta, não manda de novo
     await prisma.pedidoEs.update({ where: { id: c.id }, data: { recuperacao: 1, recuperacao_em: new Date() } });
