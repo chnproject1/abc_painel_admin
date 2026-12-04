@@ -8,7 +8,7 @@ import { planoDe } from "@/lib/app-painel";
  * abcPremium (assinatura do app). Quem chama: o funil (upsell de recorrência,
  * depois de criar a assinatura na Stripe).
  *   POST { email, status: 'ativa'|'cancelada', ate: ISO, assinatura?: 'sub_…', cliente?: 'cus_…',
- *          evento?: 'assinou', valor?: US$, detalhe?: 'funil · 249.00 MXN', ref?: 'in_…',
+ *          evento?: 'assinou'|'cancelou' (cancelou = desativou pelo app; segue ativa até `ate`), valor?: US$, detalhe?: 'funil · 249.00 MXN', ref?: 'in_…',
  *          intervalo?: 'week'|'month', cada?: 1|3 }
  * Cria a conta do app se ainda não existir (sem senha: ela cria pelo link).
  * `intervalo` + `cada` (de quanto em quanto a Stripe cobra) viram o plano da conta:
@@ -36,6 +36,11 @@ export async function POST(req: NextRequest) {
   await prisma.appCliente.upsert({ where: { email }, create: { email, ...dados }, update: dados });
   if (b.evento === "assinou" && status === "ativa") {
     await registrar({ email, tipo: "assinou", valor: Number(b.valor), detalhe: b.detalhe, ref: b.ref || b.assinatura });
+  }
+  /* "Desactivar abcPremium" no Perfil do app: a conta segue ativa até `ate` (a Stripe só não renova).
+     A mesma ref da conferência de hora em hora: o cancelamento entra no registro uma vez só. */
+  if (b.evento === "cancelou" && b.assinatura) {
+    await registrar({ email, tipo: "cancelou", detalhe: b.detalhe, ref: String(b.assinatura) + ":cancelou" });
   }
   return NextResponse.json({ ok: true });
 }
