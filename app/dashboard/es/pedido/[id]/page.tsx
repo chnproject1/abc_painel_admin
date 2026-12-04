@@ -84,6 +84,7 @@ interface PedidoEs {
   /* livro da canção (vendido pelo app); null = este pedido não tem */
   libro?: { estado: "fotos" | "criando" | "pronto"; fotos_qtd: number; textos_qtd: number; link: string; valor: number } | null;
   /* funil de 2026-10-30: por qual oferta (up1…ds4) cada produto entrou; null = funil antigo */
+  canal?: string | null;   // "app" | "premium"; vazio = quiz
   ofertas_novas?: { novo: boolean; video: string | null; pagina: string | null; estilo: string | null } | null;
   bump1?: string | null; bump1_valor?: string | null;   // order bump 1 (vídeo com letra, Plus = + fotos)
   bump2?: string | null; bump2_valor?: string | null;   // order bump 2 (livre)
@@ -286,6 +287,12 @@ export default function PedidoEsPage() {
           <span className={`text-xs font-medium px-2.5 py-1 rounded-full shrink-0 ${STATUS_COR[pedido.status] ?? "bg-gray-100 text-gray-600"}`}>
             {pedido.status}
           </span>
+          {/* de onde a música nasceu: o mesmo selo da lista */}
+          {pedido.canal && (
+            <span className="text-xs font-medium px-2 py-1 rounded-full bg-gray-100 text-gray-700 shrink-0">
+              {pedido.canal === "premium" ? "⭐ Premium" : pedido.canal === "app" ? "📱 App" : pedido.canal}
+            </span>
+          )}
         </div>
         {isAdmin && pedido.status !== "cancelado" && (
           <button
