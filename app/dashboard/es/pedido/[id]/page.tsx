@@ -85,6 +85,9 @@ interface PedidoEs {
   libro?: { estado: "fotos" | "criando" | "pronto"; fotos_qtd: number; textos_qtd: number; link: string; valor: number } | null;
   /* funil de 2026-10-30: por qual oferta (up1…ds4) cada produto entrou; null = funil antigo */
   canal?: string | null;   // "app" | "premium"; vazio = quiz
+  /* de qual quiz veio (V3 = funil abc-es-v3) e, na V3 paga, a conta do cliente no app — o mesmo que o atendimento mostra */
+  versao?: "V3" | "V2";
+  app?: { senha: boolean; premium_ate: string | null; link: string | null } | null;
   ofertas_novas?: { novo: boolean; video: string | null; pagina: string | null; estilo: string | null } | null;
   bump1?: string | null; bump1_valor?: string | null;   // order bump 1 (vídeo com letra, Plus = + fotos)
   bump2?: string | null; bump2_valor?: string | null;   // order bump 2 (livre)
@@ -263,6 +266,9 @@ export default function PedidoEsPage() {
   const ofertaPaga = entregaPagina || lib.video || temEstilo || temExtras;
   const vendaInconsistente = ofertaPaga && pedido.status !== "pago";
   const estadoVideoEs = temVideo ? estadoVideoEs_(pedido.video!) : null;
+  /* V3: a Página Premium vem sempre incluída e vai no mesmo e-mail da música; o resto se compra no app */
+  const v3 = pedido.versao === "V3";
+  const dataCurta = (d: string) => new Date(d).toLocaleDateString("pt-BR");
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -281,12 +287,24 @@ export default function PedidoEsPage() {
         <button onClick={() => router.push("/dashboard/es")} className="text-sm text-gray-500 hover:text-gray-800 font-medium shrink-0">
           ⌂ Início
         </button>
-        <div className="flex-1 min-w-0 flex items-center gap-3">
+        <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1">
           <h1 className="text-base font-bold text-gray-900 truncate">{pedido.nome}</h1>
           <span className="text-xs font-medium px-2 py-1 rounded-full bg-blue-50 text-blue-700 shrink-0">{pedido.pais === "US" ? "🇺🇸 US" : "🌎 LATAM"}</span>
           <span className={`text-xs font-medium px-2.5 py-1 rounded-full shrink-0 ${STATUS_COR[pedido.status] ?? "bg-gray-100 text-gray-600"}`}>
             {pedido.status}
           </span>
+          {/* de qual quiz veio e, na V3 paga, a conta no app: os mesmos selos do atendimento */}
+          {pedido.versao && (
+            <span className={`text-xs font-semibold px-2 py-1 rounded-full shrink-0 ${v3 ? "bg-indigo-100 text-indigo-700" : "bg-gray-100 text-gray-600"}`}>{pedido.versao}</span>
+          )}
+          {pedido.app && (
+            <span className={`text-xs font-medium px-2 py-1 rounded-full shrink-0 ${pedido.app.senha ? "bg-avocado-100 text-avocado-700" : "bg-orange-100 text-orange-700"}`}>
+              App: {pedido.app.senha ? "com senha" : "sem senha"}
+            </span>
+          )}
+          {pedido.app?.premium_ate && (
+            <span className="text-xs font-medium px-2 py-1 rounded-full shrink-0 bg-amber-100 text-amber-800">⭐ Premium até {dataCurta(pedido.app.premium_ate)}</span>
+          )}
           {/* de onde a música nasceu: o mesmo selo da lista */}
           {pedido.canal && (
             <span className="text-xs font-medium px-2 py-1 rounded-full bg-gray-100 text-gray-700 shrink-0">
@@ -323,6 +341,14 @@ export default function PedidoEsPage() {
                  status e o valor do DOWNSELL, não o do upsell que a pessoa recusou. */
               const peloDs = (of: string | null) => !o.novo && !!of && of.startsWith("ds");
               const paginaDs = peloDs(o.pagina), estiloDs = peloDs(o.estilo);
+              /* V3: a página vem incluída, a oferta depois da compra é o abcPremium, e estilo e vídeo se compram no app */
+              if (v3) return (<>
+                <OfertaBox titulo="Página Premium" descricao="incluída na V3" status={pedido.status === "pago" ? "pago" : null} rotulo={pedido.status === "pago" ? "incluída" : undefined} />
+                <OfertaBox titulo="abcPremium" descricao="assinatura · oferta depois da compra" status={pedido.app?.premium_ate ? "pago" : null}
+                  rotulo={pedido.app?.premium_ate ? `assina até ${dataCurta(pedido.app.premium_ate)}` : "não assina"} />
+                <OfertaBox titulo="Estilo extra" descricao={o.estilo ? `${pedido.estilo2 ?? "Estilo"} · ${rot(o.estilo)}` : "vendido no app"} status={o.estilo ? "pago" : null} valor={o.estilo ? usd(pedido.up2_valor) : null} rastreado={isAdmin && o.estilo ? pedido.up2_rastreado : undefined} />
+                <OfertaBox titulo="Vídeo com letra" descricao={o.video ? `Comprado no ${rot(o.video)}` : "vendido no app"} status={temVideoLetra ? "pago" : null} valor={temVideoLetra ? usd(pedido.bump1_valor) : null} rastreado={isAdmin ? pedido.video?.rastreado : undefined} />
+              </>);
               return (<>
                 <OfertaBox titulo="Página Premium" descricao={o.pagina ? `Comprada no ${rot(o.pagina)}` : o.novo ? "up1 · ds1 · ds4" : "up1 · ds (funil anterior)"} status={paginaDs ? pedido.ds_status : pedido.up1_status} valor={usd(paginaDs ? pedido.ds_valor : pedido.up1_valor)} rastreado={isAdmin ? (paginaDs ? pedido.ds_rastreado : pedido.up1_rastreado) : undefined} />
                 <OfertaBox titulo="Estilo extra" descricao={o.estilo ? `${pedido.estilo2 ?? "Estilo"} · ${rot(o.estilo)}` : o.novo ? "up2 · ds2 · ds4" : "up2 · ds (funil anterior)"} status={estiloDs ? pedido.ds_status : pedido.up2_status} valor={usd(estiloDs ? pedido.ds_valor : pedido.up2_valor)} rastreado={isAdmin ? (estiloDs ? pedido.ds_rastreado : pedido.up2_rastreado) : undefined} />
@@ -365,6 +391,15 @@ export default function PedidoEsPage() {
               entregue={pedido.entrega_email}
               quando={pedido.data_entrega}
             />
+            {v3 ? (
+              <Entrega
+                label="Página Premium — incluída na V3 (vai no e-mail da música)"
+                comprado={pedido.status === "pago"}
+                gerado={!!pedido.link_pagina}
+                entregue={pedido.entrega_email}
+                quando={pedido.data_entrega}
+              />
+            ) : (
             <Entrega
               label="Página Premium — upsell 1 / downsell"
               comprado={entregaPagina}
@@ -372,6 +407,7 @@ export default function PedidoEsPage() {
               entregue={pedido.pagina_entrega_email}
               quando={pedido.pagina_data_entrega}
             />
+            )}
             {temExtras && (
               <Entrega
                 label="Músicas 2 e 3 — upsell 2 / downsell (pedido antigo)"
@@ -483,6 +519,7 @@ export default function PedidoEsPage() {
           linkBasica={pedido.link_basica}
           linkAudio={pedido.link_audio}
           linkMp4={pedido.link_mp4}
+          linkApp={pedido.app?.link ? { href: pedido.app.link, label: pedido.app.senha ? "📱 App" : "📱 App — criar a senha" } : undefined}
           onTrocarCapa={isAdmin && (pedido.link_pagina || pedido.link_basica) ? trocarCapa : undefined}
         />
 
@@ -785,9 +822,11 @@ function Acao({
 }
 
 function OfertaBox({
-  titulo, descricao, status, valor, rastreado,
+  titulo, descricao, status, valor, rastreado, rotulo,
 }: {
   titulo: string; descricao: string; status?: string | null; valor?: string | null;
+  /** o texto no lugar do status (ex.: "incluída", "assina até 11/12") */
+  rotulo?: string;
   /** undefined = não mostra (operador, ou pedido antigo sem o campo) */
   rastreado?: boolean;
 }) {
@@ -801,7 +840,7 @@ function OfertaBox({
     <div className={`rounded-lg border p-3 ${cor}`}>
       <p className="text-xs font-semibold text-gray-700">{titulo}</p>
       <p className="text-[11px] text-gray-500 mb-1.5">{descricao}</p>
-      <p className="text-sm font-medium text-gray-800">{status ?? "não optado"}</p>
+      <p className="text-sm font-medium text-gray-800">{rotulo ?? status ?? "não optado"}</p>
       {valor && <p className="text-xs text-gray-500 tabular-nums mt-0.5">{valor}</p>}
       {/* Só faz sentido pra oferta paga: é ela que vira pedido na UTMify */}
       {status === "pago" && rastreado !== undefined && (
@@ -814,7 +853,7 @@ function OfertaBox({
 }
 
 function Musica({
-  titulo, nomeArquivo, songId, linkPagina, linkBasica, linkAudio, linkMp4, onTrocarCapa,
+  titulo, nomeArquivo, songId, linkPagina, linkBasica, linkAudio, linkMp4, linkApp, onTrocarCapa,
 }: {
   titulo: string;
   nomeArquivo: string;
@@ -823,6 +862,7 @@ function Musica({
   linkBasica?: string;
   linkAudio?: string;
   linkMp4?: string;
+  linkApp?: { href: string; label: string };   // pedido da V3: a entrada do app ou o link de criar a senha
   onTrocarCapa?: (foto: File) => Promise<void>;
 }) {
   const [trocando, setTrocando] = useState(false);
@@ -854,6 +894,7 @@ function Musica({
           </a>
         )}
         {linkMp4 && <LinkBtn href={linkMp4} label="🎬 MP4" />}
+        {linkApp && <LinkBtn href={linkApp.href} label={linkApp.label} />}
         {onTrocarCapa && (
           <label className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-gray-200 text-sm text-gray-700 hover:bg-gray-50 hover:border-gray-300 transition-colors font-medium ${trocando ? "opacity-50 pointer-events-none" : "cursor-pointer"}`}>
             {trocando ? "Enviando..." : "🖼️ Trocar capa"}
