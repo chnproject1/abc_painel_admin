@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { FILTROS_ES } from "@/lib/es-resumo";
 import { refazerVideoEs, dispararEstiloEs, dispararCartoonEs, versaoDoVideo } from "@/lib/video-es-producao";
@@ -9,6 +11,9 @@ import { ESPERA_FOTOS_MIN } from "@/lib/es-ofertas";
  *
  *   POST /api/es/reprocessar              header x-callback-secret
  *   POST /api/es/reprocessar?simular=1    só lista o que faria, sem disparar
+ *   POST /api/es/reprocessar?liberar=1    zera as tentativas de quem está NO LIMITE e roda
+ *                                         a rodada na hora (botão do painel ES; com
+ *                                         &simular=1 só conta). Aceita o login ADMIN do painel.
  *
  * Chamado a cada 10 min pelo Power Automate ("abcMusic - ES - Reprocessa
  * Geração e Envio": Recurrence → este HTTP). A regra fica toda aqui:
@@ -44,14 +49,17 @@ type Etapa = keyof typeof ETAPAS;
 
 const LOTE = 20;   // por etapa, por execução
 
-function autorizado(req: NextRequest): boolean {
+async function autorizado(req: NextRequest): Promise<boolean> {
   const secret = process.env.ES_N8N_SECRET || process.env.ES_CHECKOUT_SECRET || process.env.US_N8N_SECRET || process.env.US_CHECKOUT_SECRET;
   if (!secret) return true; // sem segredo configurado, rota aberta (igual ao /api/es/n8n)
   const token =
     req.headers.get("x-callback-secret") ??
     req.headers.get("x-checkout-secret") ??
     req.nextUrl.searchParams.get("secret");
-  return token === secret;
+  if (token === secret) return true;
+  // Botão do painel: só ADMIN
+  const session = await getServerSession(authOptions);
+  return (session?.user as any)?.role === "ADMIN";
 }
 
 const minAtras = (min: number) => new Date(Date.now() - min * 60000);
@@ -117,9 +125,37 @@ function ondeTravado(etapa: Etapa) {
   return { AND: [regra, ...naoRecente, { [coluna]: { lt: limite } }] };
 }
 
+/* Quem esgotou as tentativas, por etapa: a contagem do fim da rodada e o "liberar" do painel */
+const NO_LIMITE = {
+  musica: { coluna: "reprocesso_musica",    where: { status: "pago", link_audio: null, gerou_musica: false, reprocesso_musica: { gte: ETAPAS.musica.limite } } },
+  envio:  { coluna: "reprocesso_envio",     where: { AND: [SMTP_PENDENTE], reprocesso_envio: { gte: ETAPAS.smtp.limite } } },
+  video:  { coluna: "reprocesso_video",     where: { AND: [FILTROS_ES.video_erro()], reprocesso_video: { gte: ETAPAS.video.limite } } },
+  estilo: { coluna: "up_tentativa_geracao", where: { AND: [FILTROS_ES.estilo()], status: "pago", up_gerou_musica: false, up_entrega_email: false, up_tentativa_geracao: { gte: ETAPAS.estilo.limite } } },
+} as const;
+type NoLimite = keyof typeof NO_LIMITE;
+
+async function contarNoLimite() {
+  const chaves = Object.keys(NO_LIMITE) as NoLimite[];
+  const n = await Promise.all(chaves.map((k) => prisma.pedidoEs.count({ where: NO_LIMITE[k].where as any })));
+  return Object.fromEntries(chaves.map((k, i) => [k, n[i]])) as Record<NoLimite, number>;
+}
+
 export async function POST(req: NextRequest) {
-  if (!autorizado(req)) return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
+  if (!(await autorizado(req))) return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
   const simular = req.nextUrl.searchParams.get("simular") === "1";
+
+  /* LIBERAR (botão do painel): depois de resolver a causa (ex.: crédito da Suno), quem
+     esgotou as tentativas volta a ter as mesmas tentativas de um pedido novo. Só zera
+     o contador; quem dispara é a rodada abaixo (e as próximas, a cada 10 min). */
+  let liberados: Record<NoLimite, number> | null = null;
+  if (req.nextUrl.searchParams.get("liberar") === "1") {
+    if (simular) return NextResponse.json({ success: true, simulado: true, no_limite: await contarNoLimite() });
+    liberados = {} as Record<NoLimite, number>;
+    for (const k of Object.keys(NO_LIMITE) as NoLimite[]) {
+      const r = await prisma.pedidoEs.updateMany({ where: NO_LIMITE[k].where as any, data: { [NO_LIMITE[k].coluna]: 0, reprocesso_em: null } });
+      liberados[k] = r.count;
+    }
+  }
 
   const saida: Record<string, { id: string; tentativa: number; resultado: string }[]> = {};
   for (const etapa of Object.keys(ETAPAS) as Etapa[]) {
@@ -145,17 +181,11 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Quem esgotou as tentativas: fica pra resolver na mão (aparece na visão geral)
-  const [mus, env, vid, est] = await Promise.all([
-    prisma.pedidoEs.count({ where: { status: "pago", link_audio: null, gerou_musica: false, reprocesso_musica: { gte: ETAPAS.musica.limite } } }),
-    prisma.pedidoEs.count({ where: { AND: [SMTP_PENDENTE], reprocesso_envio: { gte: ETAPAS.smtp.limite } } as any }),
-    prisma.pedidoEs.count({ where: { AND: [FILTROS_ES.video_erro()], reprocesso_video: { gte: ETAPAS.video.limite } } as any }),
-    prisma.pedidoEs.count({ where: { AND: [FILTROS_ES.estilo()], status: "pago", up_gerou_musica: false, up_entrega_email: false, up_tentativa_geracao: { gte: ETAPAS.estilo.limite } } as any }),
-  ]);
-
+  // Quem esgotou as tentativas: fica pra resolver na mão (visão geral / botão do painel)
   return NextResponse.json({
     success: true, simulado: simular,
+    ...(liberados ? { liberados } : {}),
     ...saida,
-    no_limite: { musica: mus, envio: env, video: vid, estilo: est },
+    no_limite: await contarNoLimite(),
   });
 }

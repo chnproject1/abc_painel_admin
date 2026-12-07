@@ -151,6 +151,39 @@ function LinhaProduto({
   );
 }
 
+/* Quem esgotou as tentativas do reprocessamento automático (ex.: Suno sem crédito).
+   Depois de resolver a causa: conta, pergunta e libera — zera as tentativas e já roda
+   a rodada (POST /api/es/reprocessar?liberar=1). */
+function BotaoReprocessarLimite() {
+  const [rodando, setRodando] = useState(false);
+  async function liberar() {
+    setRodando(true);
+    try {
+      const c = await fetch("/api/es/reprocessar?liberar=1&simular=1", { method: "POST" }).then(r => r.json());
+      const n = c.no_limite || {};
+      const total = (n.musica || 0) + (n.envio || 0) + (n.video || 0) + (n.estilo || 0);
+      if (!c.success) { alert(c.error || "Não deu pra contar."); return; }
+      if (!total) { alert("Nenhum pedido no limite."); return; }
+      if (!confirm(`${n.musica} música(s), ${n.envio} envio(s), ${n.video} vídeo(s) e ${n.estilo} estilo(s) no limite.\n\nJá resolveu a causa (ex.: crédito da Suno)? Liberar e reprocessar agora?`)) return;
+      const r = await fetch("/api/es/reprocessar?liberar=1", { method: "POST" }).then(r => r.json());
+      if (!r.success) { alert(r.error || "Não deu pra reprocessar."); return; }
+      const disparados = ["musica", "smtp", "video", "estilo", "cartoon"].reduce((t, k) => t + (r[k]?.length || 0), 0);
+      const lib = Object.values(r.liberados || {}).reduce((t: number, v: any) => t + v, 0);
+      alert(`${lib} liberado(s) · ${disparados} disparado(s) agora.\nO resto sai nas próximas rodadas automáticas (a cada 10 min; envio e estilo esperam 30 min).`);
+    } catch {
+      alert("Não deu pra falar com o painel. Tente de novo.");
+    } finally {
+      setRodando(false);
+    }
+  }
+  return (
+    <button type="button" onClick={liberar} disabled={rodando}
+      className="text-sm px-2.5 py-1 rounded-full border bg-white border-gray-300 text-gray-700 hover:bg-gray-100 disabled:opacity-50">
+      {rodando ? "Reprocessando…" : "↻ Reprocessar os que estão no limite"}
+    </button>
+  );
+}
+
 function VisaoGeralEs({ r, ativo, onClick }: { r: ResumoEs; ativo: string | null; onClick: (chave: string) => void }) {
   const { musica, pagina, estilo, video } = r.entregas;
   const semRastreio = r.rastreio.filter(x => x.sem_rastreio > 0);
@@ -182,7 +215,10 @@ function VisaoGeralEs({ r, ativo, onClick }: { r: ResumoEs; ativo: string | null
       {/* Precisa de atenção */}
       <div className={`rounded-xl border p-4 ${atencao.length ? "bg-yellow-50 border-yellow-200" : "bg-avocado-50 border-avocado-200"}`}>
         {atencao.length === 0 ? (
-          <p className="text-sm font-medium text-avocado-700">✓ Tudo entregue e rastreado.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium text-avocado-700">✓ Tudo entregue e rastreado.</p>
+            <BotaoReprocessarLimite />
+          </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-semibold text-yellow-900 mr-1">⚠ Precisa de atenção</span>
@@ -192,6 +228,7 @@ function VisaoGeralEs({ r, ativo, onClick }: { r: ResumoEs; ativo: string | null
                 {a.texto}
               </button>
             ))}
+            <span className="ml-auto"><BotaoReprocessarLimite /></span>
           </div>
         )}
       </div>
