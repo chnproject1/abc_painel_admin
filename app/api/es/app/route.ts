@@ -14,6 +14,8 @@ import { arred, soma, nomeBonito, estadoPremium, inicioDoMes, tipoCancao, extraE
  *   AppCliente  as contas e o abcPremium de cada uma (estado de agora)
  *   AppEvento   o registro: assinou, renovou, cancelou e os extras (vídeo, outro ritmo, livro)
  *   PedidoEs    as canções: canal "app" (compradas dentro do app) e "premium" (incluídas)
+ * e, à parte, o quiz V3 (funil "abc-es-v3", sem canal): quem completou o quiz, comprou ou não,
+ * e a situação da conta de cada comprador: "sim" (com senha), "sem_senha" (só a linha do Premium) ou "nao".
  *
  * Os pedidos pelo app saem POR PRODUTO, como no painel ES (pedido do João, 2026-12-02): a
  * canção é uma categoria só — paga ou incluída no Premium, é uma canção — e a separação
@@ -95,6 +97,28 @@ export async function GET(req: NextRequest) {
     valor: Number(p.valor ?? 0), detalhe: [p.nome && "para " + p.nome, p.estilo].filter(Boolean).join(" · ") || null, pedido_id: p.id,
   });
 
+  /* o quiz V3 no período (pedido do João, 2026-12-07): todo mundo que completou o quiz — quem
+     comprou e quem não comprou (o pedido nasce "pendente" quando a canção é pedida, antes do
+     pagamento). Quem pagou e não criou a conta no app não entra na lista de clientes: aqui entra,
+     com a situação da conta de cada um. */
+  const pedidosV3 = await prisma.pedidoEs.findMany({
+    where: { status: { in: ["pago", "pendente"] }, funil: "abc-es-v3", canal: null, criado_em: periodo }, orderBy: { criado_em: "desc" }, take: 5000,
+    select: { ...selCancao, status: true, song_id: true, link_audio: true },
+  });
+  const pagosV3 = pedidosV3.filter((p) => p.status === "pago");
+  const contasV3 = pagosV3.length
+    ? await prisma.appCliente.findMany({ where: { email: { in: pagosV3.map((p) => p.email.trim().toLowerCase()) } }, select: { email: true, senha_hash: true } })
+    : [];
+  const quiz_v3 = pedidosV3.map((p) => {
+    const l = cancao(p), pago = p.status === "pago", c = contasV3.find((x) => x.email === l.email);
+    return {
+      ...l, valor: pago ? l.valor : 0, nome: nomeBonito(p.comprador) || null, pago,
+      musica: !!(p.link_audio || p.song_id),   // a canção do quiz ficou pronta? (sem crédito no Suno, não fica)
+      entregue: !!p.entrega_email, conta: !pago ? null : !c ? "nao" : c.senha_hash ? "sim" : "sem_senha",
+    };
+  });
+  const comprasV3 = quiz_v3.filter((c) => c.pago);
+
   /* o nome de cada cliente: o do cartão, no pedido mais recente que tiver (as listas já vêm do mais novo pro mais antigo) */
   const nomes: Record<string, string> = {};
   for (const p of [...cancoesClientes, ...cancoesPeriodo]) {
@@ -127,6 +151,8 @@ export async function GET(req: NextRequest) {
     planos: { semanal, mensal, trimestral },
     assinaram: doTipo("assinou").length, renovaram: doTipo("renovou").length, cancelaram: doTipo("cancelou").length, receita_assinatura,
     produtos,
+    /* fora da receita do app: é a venda do funil, que já está no painel ES */
+    v3: { quiz: quiz_v3.length, pendentes: quiz_v3.length - comprasV3.length, compras: comprasV3.length, receita: soma(comprasV3), sem_conta: comprasV3.filter((c) => c.conta !== "sim").length },
     receita_total: arred(receita_assinatura + produtos.cancion.receita + produtos.video.receita + produtos.estilo.receita + produtos.libro.receita),
   };
 
@@ -151,5 +177,5 @@ export async function GET(req: NextRequest) {
     };
   });
 
-  return NextResponse.json({ numeros, clientes, movimento, sem_registro, mais_clientes: totalContas > contas.length });
+  return NextResponse.json({ numeros, clientes, movimento, quiz_v3: quiz_v3.slice(0, MOVIMENTO), sem_registro, mais_clientes: totalContas > contas.length });
 }
