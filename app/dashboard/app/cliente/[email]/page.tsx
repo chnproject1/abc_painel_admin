@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
-import { Card, COR, Linha, Selo, dia, quando, usd, type ContaApp, type LinhaApp } from "@/components/PainelApp";
+import { Linha, Selo, dia, quando, usd, type ContaApp, type LinhaApp } from "@/components/PainelApp";
+import { Abas } from "@/components/painel/Casca";
+import { Pil } from "@/components/painel/Pecas";
 
 /* A página de UM cliente do app: a conta, todos os pedidos dele e a assinatura. Só admin.
    Dados: /api/es/app/cliente. Cada pedido mostra as ENTREGAS (os mesmos três estados da
@@ -21,56 +23,48 @@ type Dados = {
 };
 
 const CANAL: Record<string, string> = { app: "📱 App", premium: "⭐ Premium" };
+const COR_ENTREGA = { ok: "ok", espera: "pend", alarme: "erro" };   // as cores da seção "Entregas" da página de pedido
 
-const COR_ENTREGA = { ok: "text-green-600", espera: "text-yellow-600", alarme: "text-red-600" };   // as cores da seção "Entregas" da página de pedido
-const selo = "text-[11px] font-medium px-1.5 py-0.5 rounded bg-yellow-50 text-yellow-800 whitespace-nowrap";
-const botaoLink = "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 hover:bg-gray-50 hover:border-gray-300 transition-colors font-medium";
-
+/* Um pedido: a faixa da esquerda avisa do que está parado (vermelho = alarme, amarelo = espera). */
 function PedidoCard({ p }: { p: PedidoDoCliente }) {
-  const cor = p.entregas.some((e) => e.estado === "alarme") ? "bg-red-50 border-red-200"
-    : p.entregas.some((e) => e.estado === "espera") ? "bg-yellow-50 border-yellow-200"
-    : "bg-white border-gray-200";
+  const faixa = p.entregas.some((e) => e.estado === "alarme") ? "erro" : p.entregas.some((e) => e.estado === "espera") ? "pend" : "";
   return (
-    <div className={`rounded-xl border p-4 sm:p-5 ${cor}`}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex-1 min-w-0">
-          <p className="font-semibold text-gray-900 truncate">🎵 Canção para {p.para || "(sem nome)"}</p>
-          <p className="text-sm text-gray-500 mt-1">
-            <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-700">{CANAL[p.canal ?? ""] ?? "🧩 Quiz"}</span>
-            {p.plano && <span className="ml-1.5 font-mono text-xs">{p.plano}</span>}
-            {p.estilo && <span> · {p.estilo}</span>}
-            <span> · {quando(p.quando)}</span>
-          </p>
-        </div>
-        <div className="flex items-center gap-3 shrink-0">
-          {p.canal === "premium" ? <span className={selo}>⭐ Premium</span> : <span className="text-sm font-semibold tabular-nums text-gray-800">{usd(p.valor)}</span>}
-          <Link href={`/dashboard/es/pedido/${p.id}`} className="text-sm font-medium rounded-lg px-3 py-1.5 bg-avocado-600 hover:bg-avocado-700 text-white transition-colors whitespace-nowrap">Abrir o pedido ›</Link>
-        </div>
-      </div>
+    <div className="grupo" style={{ marginBottom: 12 }}>
+      <Link href={`/dashboard/es/pedido/${p.id}`} className={`linha ${faixa}`}>
+        <span className="ic">🎵</span>
+        <span className="tx">
+          <b>Canção para {p.para || "(sem nome)"}</b>
+          <span>{[CANAL[p.canal ?? ""] ?? "🧩 Quiz", p.plano, p.estilo, quando(p.quando)].filter(Boolean).join(" · ")}</span>
+        </span>
+        <span className="dir">{p.canal === "premium" ? <Pil tom="sol">⭐ Premium</Pil> : <b className="num">{usd(p.valor)}</b>}</span>
+      </Link>
 
       {/* Entregas — vermelho: pago e nada gerado · amarelo: gerado, não enviado · verde: entregue */}
-      <div className="mt-3 rounded-lg border border-gray-200 bg-white divide-y divide-gray-100">
-        {p.entregas.map((e, i) => (
-          <div key={i} className="flex items-center justify-between gap-3 px-3 py-2">
-            <span className="text-sm text-gray-700 min-w-0 truncate">
-              {e.rotulo}
-              {e.valor != null && (e.valor ? <span className="ml-2 text-xs text-gray-400 tabular-nums">{usd(e.valor)} pelo app</span> : <span className={`ml-2 ${selo}`}>⭐ do Premium</span>)}
-            </span>
-            <span className={`text-sm font-medium shrink-0 ${COR_ENTREGA[e.estado]}`}>
-              {e.texto}
-              {e.estado === "ok" && e.quando && <span className="text-xs font-normal text-gray-400 ml-2">{quando(e.quando)}</span>}
-            </span>
-          </div>
-        ))}
-      </div>
-
-      {/* Os links prontos, como na página de pedido */}
-      {p.botoes.map((g) => (
-        <div key={g.grupo} className="flex flex-wrap items-center gap-2 mt-3">
-          <span className="w-full sm:w-36 text-xs font-semibold text-gray-400 uppercase tracking-wide truncate">{g.grupo}</span>
-          {g.links.map((l) => <a key={l.rotulo} href={l.href} target="_blank" rel="noreferrer" className={botaoLink}>{l.rotulo}</a>)}
+      {p.entregas.map((e, i) => (
+        <div key={i} className="kv">
+          <span>
+            {e.rotulo}
+            {e.valor != null && (e.valor ? <small style={{ color: "var(--texto-3)" }}> · {usd(e.valor)} pelo app</small> : <small style={{ color: "var(--texto-3)" }}> · ⭐ do Premium</small>)}
+          </span>
+          <b className={COR_ENTREGA[e.estado]}>
+            {e.texto}
+            {e.estado === "ok" && e.quando && <small style={{ display: "block", fontWeight: 500, color: "var(--texto-3)" }}>{quando(e.quando)}</small>}
+          </b>
         </div>
       ))}
+
+      {/* Os links prontos, como na página de pedido */}
+      <div style={{ padding: "4px 16px 14px" }}>
+        {p.botoes.map((g) => (
+          <div key={g.grupo}>
+            <div className="dia" style={{ padding: "10px 0 6px" }}>{g.grupo}</div>
+            <div className="links">
+              {g.links.map((l) => <a key={l.rotulo} href={l.href} target="_blank" rel="noreferrer" className="chip">{l.rotulo}</a>)}
+            </div>
+          </div>
+        ))}
+        <Link href={`/dashboard/es/pedido/${p.id}`} className="btn tinto">Abrir o pedido ›</Link>
+      </div>
     </div>
   );
 }
@@ -96,61 +90,59 @@ export default function ClienteDoApp() {
   }, [email, isAdmin]);
 
   const c = dados?.cliente;
-  const caixa = "bg-white rounded-xl border border-gray-200";
-  const titulo = "text-xs font-semibold text-gray-500 uppercase tracking-wide";
-  const botao = "text-sm text-gray-500 hover:text-gray-800 font-medium shrink-0";
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200 px-4 sm:px-6 py-4 flex items-center gap-3">
-        <button onClick={() => router.back()} className={botao}>← Voltar</button>
-        <button onClick={() => router.push("/dashboard/app")} className={botao}>⌂ App</button>
-        <div className="flex-1 min-w-0 flex items-center gap-3">
-          <h1 className="text-base font-bold text-gray-900 truncate">{c?.nome || email}</h1>
-          {c && <Selo c={c} />}
-        </div>
-      </header>
+    <>
+      <button type="button" onClick={() => router.back()} className="voltar">‹ Voltar</button>
+      <div className="topo" style={{ paddingTop: 2 }}>
+        <small>
+          {email}{c && !c.senha && " · ainda sem senha"}
+          {c?.origem && ` · assinou em ${c.assinou_em ? dia(c.assinou_em) : "—"} (${c.origem})`}
+        </small>
+        <h1 className="t-g" style={{ overflowWrap: "anywhere" }}>{c?.nome || email.split("@")[0]}</h1>
+        {c?.premium && <div className="pils" style={{ marginTop: 10 }}><Selo c={c} /></div>}
+      </div>
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6 space-y-4">
-        {session && !isAdmin && <p className="text-center text-gray-500 py-8">Só o admin vê o painel do app.</p>}
-        {erro && <p className="text-red-600 text-sm">Não deu para carregar: {erro}</p>}
-        {isAdmin && !dados && !erro && <p className="text-center text-gray-400 text-sm py-8">Carregando…</p>}
-        {dados && c && (
-          <>
-            {dados.sem_registro && (
-              <div className="rounded-xl border p-4 bg-yellow-50 border-yellow-200 text-sm text-yellow-900">
-                ⚠ O registro do app ainda não existe no banco: assinatura e extras não aparecem aqui.
+      {session && !isAdmin && <p className="conta">Só o admin vê o painel do app.</p>}
+      {erro && <p className="erro-msg">Não deu para carregar: {erro}</p>}
+      {isAdmin && !dados && !erro && <p className="conta">Carregando…</p>}
+      {dados && c && (
+        <>
+          {dados.sem_registro && (
+            <div className="aviso solto">⚠ O registro do app ainda não existe no banco: assinatura e extras não aparecem aqui.</div>
+          )}
+
+          <div className="colunas">
+            <div>
+              <div className="sec">
+                <h2>Conta no app</h2>
+                <div className="quad">
+                  <div><span>Conta desde</span><b className="num">{dia(c.criado_em)}</b></div>
+                  <div><span>Pedidos</span><b className="num">{dados.pedidos.length}</b></div>
+                  {c.cancoes_mes != null && <div><span>⭐ Canções no mês</span><b className="num">{c.cancoes_mes} de 15</b></div>}
+                  <div><span>Gasto no app</span><b className="num">{usd(c.gasto)}</b></div>
+                </div>
+                <p className="nota">Gasto no app = assinatura + pedidos.</p>
               </div>
-            )}
 
-            <section className={`${caixa} p-4 space-y-3`}>
-              <p className={titulo}>Conta no app</p>
-              <p className="text-sm text-gray-700">
-                {email}{!c.senha && <span className="text-gray-400"> · ainda sem senha</span>}
-                {c.origem && <span className="text-gray-400"> · assinou em {c.assinou_em ? dia(c.assinou_em) : "—"} ({c.origem})</span>}
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <Card rotulo="Conta desde" valor={dia(c.criado_em)} />
-                <Card rotulo="Pedidos" valor={dados.pedidos.length} />
-                {c.cancoes_mes != null && <Card rotulo="⭐ Canções no mês" valor={`${c.cancoes_mes} de 15`} cor={COR.amarelo} />}
-                <Card rotulo="Gasto no app" valor={usd(c.gasto)} sub="assinatura + pedidos" cor={COR.verde} />
+              {dados.assinatura.length > 0 && (
+                <div className="sec">
+                  <h2>⭐ Assinatura abcPremium</h2>
+                  <div className="grupo">{dados.assinatura.map((l, i) => <Linha key={i} l={l} />)}</div>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className="sec">
+                <h2>Pedidos <span>{dados.pedidos.length}</span></h2>
+                {dados.pedidos.length === 0 && <p className="conta">Nenhum pedido pago ainda.</p>}
+                {dados.pedidos.map((p) => <PedidoCard key={p.id} p={p} />)}
               </div>
-            </section>
-
-            <section className="space-y-3">
-              <p className={`${titulo} px-1`}>Pedidos ({dados.pedidos.length})</p>
-              {dados.pedidos.length === 0 && <p className={`${caixa} text-center text-gray-500 text-sm py-8`}>Nenhum pedido pago ainda.</p>}
-              {dados.pedidos.map((p) => <PedidoCard key={p.id} p={p} />)}
-            </section>
-
-            {dados.assinatura.length > 0 && (
-              <section className={`${caixa} overflow-hidden`}>
-                <p className={`${titulo} px-4 pt-4 pb-2`}>⭐ Assinatura abcPremium</p>
-                <div className="divide-y divide-gray-100">{dados.assinatura.map((l, i) => <Linha key={i} l={l} />)}</div>
-              </section>
-            )}
-          </>
-        )}
-      </main>
-    </div>
+            </div>
+          </div>
+        </>
+      )}
+      <Abas op="app" ativa="clientes" />
+    </>
   );
 }

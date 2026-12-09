@@ -1,21 +1,21 @@
 "use client";
 
+import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { Abas, NOME_OP, RAIZ, useOperacao } from "@/components/painel/Casca";
+import { BarraDupla, Caixa, Titulo, num } from "@/components/painel/Pecas";
 
 /* Visão de recuperação de pedidos: quantas mensagens saíram e quanto cada uma
    trouxe de volta. Página à parte, sem card na visão geral: não há entrega
-   aqui, só percentuais. Seletor de período no estilo da UTMify, padrão Hoje.
-   Duas operações, mesmo desenho:
+   aqui, só percentuais. Período em chips, padrão Hoje.
+   Duas operações, mesmo desenho; qual delas vem da URL (?op=es = LATAM, sem o
+   parâmetro = Brasil) e quem troca é a barra do topo do painel:
      BR    — WhatsApp (Power Automate), mensagem 1 preço cheio + mensagem 2 com 15%
      LATAM — 1 e-mail já com desconto (silver US$9, basic US$7), com upsells depois */
 
 type Op = "br" | "es";
-const OPS: { valor: Op; rotulo: string }[] = [
-  { valor: "br", rotulo: "🇧🇷 BR" },
-  { valor: "es", rotulo: "🌎 LATAM" },
-];
 
 type Etapa = { enviadas: number; cliques: number; cliques_sem_pagar: number; compras: number; taxa: number; receita: number; ticket: number };
 type Stats = {
@@ -25,15 +25,15 @@ type Stats = {
 };
 
 /* Motivos da tela "¿Qué te detuvo?" do funil de recuperação LATAM */
-const MOTIVOS: { key: string; rotulo: string; acao: string }[] = [
-  { key: "precio",       rotulo: "💸 Preço",                  acao: "vai direto pra oferta" },
-  { key: "letra",        rotulo: "✍️ Queria mudar a letra",    acao: "escreve o ajuste e a IA reescreve (até 2x)" },
-  { key: "estilo",       rotulo: "🎵 Queria outro estilo",     acao: "troca o estilo musical" },
-  { key: "dudas",        rotulo: "🤔 Dúvida / desconfiança",   acao: "garantia, como funciona, depoimentos" },
-  { key: "pago",         rotulo: "💳 Pagamento não passou",    acao: "dicas de cartão / Apple Pay / Google Pay" },
-  { key: "momento",      rotulo: "⏰ Não era o momento / outro", acao: "\"tú eliges cuándo darla\"" },
-  { key: "direto",       rotulo: "➡️ Foi direto ao pagamento", acao: "pulou a pergunta" },
-  { key: "sem_resposta", rotulo: "— Sem resposta",             acao: "recebeu o e-mail e não escolheu motivo" },
+const MOTIVOS: { key: string; ic: string; rotulo: string; acao: string }[] = [
+  { key: "precio",       ic: "💸", rotulo: "Preço",                     acao: "vai direto pra oferta" },
+  { key: "letra",        ic: "✍️", rotulo: "Queria mudar a letra",      acao: "escreve o ajuste e a IA reescreve (até 2x)" },
+  { key: "estilo",       ic: "🎵", rotulo: "Queria outro estilo",       acao: "troca o estilo musical" },
+  { key: "dudas",        ic: "🤔", rotulo: "Dúvida / desconfiança",     acao: "garantia, como funciona, depoimentos" },
+  { key: "pago",         ic: "💳", rotulo: "Pagamento não passou",      acao: "dicas de cartão / Apple Pay / Google Pay" },
+  { key: "momento",      ic: "⏰", rotulo: "Não era o momento / outro", acao: "\"tú eliges cuándo darla\"" },
+  { key: "direto",       ic: "➡️", rotulo: "Foi direto ao pagamento",   acao: "pulou a pergunta" },
+  { key: "sem_resposta", ic: "—",  rotulo: "Sem resposta",              acao: "recebeu o e-mail e não escolheu motivo" },
 ];
 
 type Periodo = "maximo" | "hoje" | "ontem" | "7dias" | "mes" | "mes_passado" | "personalizado";
@@ -71,15 +71,22 @@ function intervalo(p: Periodo, de: string, ate: string): { desde?: string; ate?:
 }
 
 const pct = (v: number) => (v * 100).toFixed(1).replace(".", ",") + "%";
+// fatia de um total, para a legenda das barras (sem total não mostra nada)
+const fatia = (n: number, total: number) => (total ? pct(n / total) : undefined);
 const dinheiro = (op: Op) => (v: number) =>
   op === "es" ? "US$" + v.toFixed(2) : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+/* a operação vem do ?op= (useSearchParams), por isso a tela fica dentro de um Suspense */
 export default function RecuperacaoPage() {
+  return <Suspense fallback={null}><Recuperacao /></Suspense>;
+}
+
+function Recuperacao() {
   const { data: session, status } = useSession();
   const router = useRouter();
   const isAdmin = (session?.user as any)?.role === "ADMIN";
 
-  const [op, setOp] = useState<Op>("br");
+  const op: Op = useOperacao() === "es" ? "es" : "br";
   const [periodo, setPeriodo] = useState<Periodo>("hoje");
   const [de, setDe] = useState("");
   const [ate, setAte] = useState("");
@@ -114,173 +121,179 @@ export default function RecuperacaoPage() {
   const e = stats?.etapas;
   const brl = dinheiro(op);
   const es = op === "es";
+  // LATAM: e-mails que o Resend confirmou; é sobre eles que a API calcula a taxa
+  const entregues = es ? r?.entregues : undefined;
+  // sobre quem a taxa geral é calculada: entregues (LATAM) ou quem recebeu mensagem (BR)
+  const base = r ? entregues ?? r.com_mensagem : 0;
+  const naoCompraram = r ? Math.max(0, base - r.recuperados) : 0;
+  const abriram = e ? e.m1.cliques + e.m2.cliques : 0;
 
-  return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200 px-4 sm:px-6 py-4 flex items-center gap-3">
-        <button onClick={() => router.push("/dashboard")} className="text-sm text-gray-500 hover:text-gray-800 font-medium shrink-0">
-          ⌂ Início
-        </button>
-        <h1 className="text-base font-bold text-gray-900">Recuperação de pedidos</h1>
-        <div className="ml-auto flex rounded-lg border border-gray-200 overflow-hidden">
-          {OPS.map(o => (
-            <button key={o.valor} onClick={() => setOp(o.valor)}
-                    className={`px-3 py-1.5 text-sm font-medium ${op === o.valor ? "bg-gray-900 text-white" : "bg-white text-gray-600 hover:bg-gray-50"}`}>
-              {o.rotulo}
-            </button>
-          ))}
-        </div>
-      </header>
-
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-
-        {/* Período, no estilo da UTMify */}
-        <div className="bg-white rounded-xl border border-gray-200 px-4 sm:px-6 py-4 flex flex-wrap items-end gap-4">
-          <label className="text-sm">
-            <span className="block text-xs text-gray-500 mb-1">Período de visualização</span>
-            <select value={periodo} onChange={ev => setPeriodo(ev.target.value as Periodo)}
-                    className="border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white min-w-[200px]">
-              {PERIODOS.map(p => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
-            </select>
-          </label>
-          {periodo === "personalizado" && (
-            <>
-              <label className="text-sm"><span className="block text-xs text-gray-500 mb-1">De</span>
-                <input type="date" value={de} onChange={ev => setDe(ev.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 text-sm" /></label>
-              <label className="text-sm"><span className="block text-xs text-gray-500 mb-1">Até</span>
-                <input type="date" value={ate} onChange={ev => setAte(ev.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 text-sm" /></label>
-            </>
-          )}
-          <span className="text-xs text-gray-400 ml-auto">{carregando ? "Carregando..." : "Conta pela data do pedido original"}</span>
-        </div>
-
-        <div className="bg-white rounded-xl border border-gray-200 px-4 sm:px-6 py-4 text-sm text-gray-600 space-y-1">
+  /* "Por etapa": no LATAM fica embaixo do funil; no Brasil (sem "Por motivo") ocupa a coluna da direita */
+  const porEtapa = () => !e || !r ? null : (
+      <div className="sec">
+        <h2>Por etapa</h2>
+        <div className="grupo">
           {es ? (
-            <>
-              <p><b className="text-gray-800">LATAM:</b> 1 e-mail (Resend) para pedidos <b>pendentes há mais de 30 min</b> (até 7 dias), uma vez só. Quem pagou depois com o mesmo e-mail não recebe.</p>
-              <p>O link abre o <b>funil de recuperação</b>: "¿Qué te detuvo?" → resolve o motivo (tabela abaixo) → <b>oferta única: Silver com entrega hoje por US$9</b> (de US$12) → upsells normais (página, vídeo, downsell).</p>
-              <p>Se a pessoa pede outra letra (IA) ou outro estilo, o pedido novo já sai com eles; o original fica como histórico e vira "recuperado" quando o novo é pago.</p>
-              <p className="text-xs text-gray-400">Power Automate a cada 10 min → <code>/api/es/recuperacao</code> → n8n "ES - Recuperação" → e-mail com <code>?p=&lt;pedido&gt;</code>. A receita inclui os upsells do pedido recuperado.</p>
-            </>
+            <LinhaEtapa ic="✉" nome="E-mail" sub="Silver, entrega hoje, US$9" enviadas="enviados" d={e.m1} brl={brl} />
           ) : (
             <>
-              <p><b className="text-gray-800">BR:</b> WhatsApp (Power Automate) — mensagem 1 com preço cheio, mensagem 2 com 15% de desconto.</p>
-              <p>O link <code>/recuperar/?p=&lt;pedido&gt;</code> gera um PIX novo; o pedido original vira "recuperado" quando o novo é pago.</p>
+              <LinhaEtapa ic="1" nome="Mensagem 1" sub="preço cheio" enviadas="enviadas" d={e.m1} brl={brl} />
+              <LinhaEtapa ic="2" nome="Mensagem 2" sub="15% de desconto" enviadas="enviadas" d={e.m2} brl={brl} />
             </>
           )}
+          <div className="linha total">
+            <span className="ic">Σ</span>
+            <span className="tx">
+              <b>Total</b>
+              <span className="!whitespace-normal">
+                {num(e.m1.enviadas + e.m2.enviadas)} {es ? "enviados" : "enviadas"} · {num(abriram)} abriram o link · {brl(e.m1.receita + e.m2.receita)}
+              </span>
+            </span>
+            <span className="dir"><b className="num">{num(e.m1.compras + e.m2.compras)}</b><span>compras · {pct(r.taxa)}</span></span>
+          </div>
         </div>
+        <p className="nota">
+          "Enviadas" = pedidos que receberam aquela mensagem (contador do fluxo). "Abriram o link" = pedidos novos criados pelo link;
+          entre parênteses, os que abriram e não pagaram. A compra é atribuída à mensagem em que o pedido original parou.
+          Histórico começa com o fluxo novo de recuperação.
+        </p>
+      </div>
+  );
 
-        {erro && <p className="text-sm text-red-600">{erro}</p>}
+  return (
+    <>
+      <Link href={`${RAIZ[op]}?aba=mais`} className="voltar">‹ Mais</Link>
+      <Titulo sobre={`abcMusic · ${NOME_OP[op]}`}>Recuperação</Titulo>
 
-        {/* Resumo */}
-        {r && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-            <Card rotulo="Pendentes elegíveis" valor={String(r.elegiveis)} nota={`${r.sem_mensagem} ainda sem mensagem`} />
-            <Card rotulo={es ? "E-mails enviados" : "Receberam mensagem"} valor={String(r.com_mensagem)}
-                  nota={es && r.entregues !== undefined ? `${r.entregues} entregues · ${r.com_mensagem - r.entregues} sem confirmação ou bounce` : undefined} />
-            <Card rotulo="Recuperados" valor={String(r.recuperados)} nota={brl(r.receita)} cor="text-avocado-700" />
-            <Card rotulo="Taxa geral" valor={pct(r.taxa)} nota={es ? "recuperados ÷ entregues" : "recuperados ÷ com mensagem"} cor="text-avocado-700" />
-          </div>
+      {/* Período */}
+      <div className="rolar">
+        {PERIODOS.map(p => (
+          <button key={p.valor} type="button" className={`chip${periodo === p.valor ? " sel" : ""}`} onClick={() => setPeriodo(p.valor)}>
+            {p.rotulo}
+          </button>
+        ))}
+      </div>
+      {periodo === "personalizado" && (
+        <div className="grupo datas" style={{ marginTop: 10 }}>
+          <label className="kv"><span>De</span><input type="date" value={de} onChange={ev => setDe(ev.target.value)} /></label>
+          <label className="kv"><span>Até</span><input type="date" value={ate} onChange={ev => setAte(ev.target.value)} /></label>
+        </div>
+      )}
+      {carregando && <p className="conta">Carregando...</p>}
+      {erro && <p className="erro-msg">{erro}</p>}
+
+      {/* Resumo: o número grande é a contagem; a receita vai na nota miúda */}
+      {r && e && (
+        <Caixa
+          rotulo="RECUPERADOS"
+          valor={num(r.recuperados)}
+          nota={`receita ${brl(r.receita)}`}
+          itens={[
+            entregues !== undefined
+              ? { rotulo: "Entregues", valor: num(entregues) }
+              : { rotulo: "Receberam", valor: num(r.com_mensagem) },
+            { rotulo: "Abriram o link", valor: num(abriram) },
+            { rotulo: "Taxa geral", valor: pct(r.taxa) },
+          ]}
+        />
+      )}
+
+      <p className="nota">
+        {es ? (
+          <><b>LATAM:</b> 1 e-mail (Resend) para pedidos <b>pendentes há mais de 30 min</b> (até 7 dias), uma vez só. Quem pagou depois com o mesmo e-mail não recebe.</>
+        ) : (
+          <><b>BR:</b> WhatsApp (Power Automate) — mensagem 1 com preço cheio, mensagem 2 com 15% de desconto.</>
         )}
+        {" "}Conta pela data do pedido original. Taxa geral = {es ? "recuperados ÷ entregues" : "recuperados ÷ com mensagem"}.
+      </p>
 
-        {/* Por mensagem */}
-        {e && (
-          <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-gray-50 text-xs text-gray-500 uppercase">
-                <tr>
-                  <th className="text-left px-4 py-3">Etapa</th>
-                  <th className="text-right px-4 py-3">Enviadas</th>
-                  <th className="text-right px-4 py-3">Abriram o link</th>
-                  <th className="text-right px-4 py-3">Compras</th>
-                  <th className="text-right px-4 py-3">Taxa</th>
-                  <th className="text-right px-4 py-3">Receita</th>
-                  <th className="text-right px-4 py-3">Ticket</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {es ? (
-                  <LinhaEtapa nome="E-mail" sub="Silver, entrega hoje, US$9" d={e.m1} brl={brl} />
+      {r && e && (
+        <div className="colunas">
+          <div>
+            <div className="sec">
+              <h2>Funil <span>da recuperação</span></h2>
+              <div className="grupo">
+                {entregues !== undefined ? (
+                  <BarraDupla titulo="E-mails enviados" total={r.com_mensagem}
+                    a={{ cor: "c-conta", rotulo: "Entregues", valor: entregues, sub: fatia(entregues, r.com_mensagem) }}
+                    b={{ cor: "c-sem", rotulo: "Não chegaram", valor: Math.max(0, r.com_mensagem - entregues), sub: "sem confirmação ou bounce" }} />
                 ) : (
-                  <>
-                    <LinhaEtapa nome="Mensagem 1" sub="preço cheio" d={e.m1} brl={brl} />
-                    <LinhaEtapa nome="Mensagem 2" sub="15% de desconto" d={e.m2} brl={brl} />
-                  </>
+                  <BarraDupla titulo="Pendentes elegíveis" total={r.elegiveis}
+                    a={{ cor: "c-conta", rotulo: "Receberam mensagem", valor: r.com_mensagem, sub: fatia(r.com_mensagem, r.elegiveis) }}
+                    b={{ cor: "c-nao", rotulo: "Ainda sem mensagem", valor: r.sem_mensagem, sub: fatia(r.sem_mensagem, r.elegiveis) }} />
                 )}
-                <tr className="bg-gray-50 font-semibold">
-                  <td className="px-4 py-3">Total</td>
-                  <td className="px-4 py-3 text-right">{e.m1.enviadas + e.m2.enviadas}</td>
-                  <td className="px-4 py-3 text-right">{e.m1.cliques + e.m2.cliques}</td>
-                  <td className="px-4 py-3 text-right">{e.m1.compras + e.m2.compras}</td>
-                  <td className="px-4 py-3 text-right">{r ? pct(r.taxa) : "—"}</td>
-                  <td className="px-4 py-3 text-right">{brl(e.m1.receita + e.m2.receita)}</td>
-                  <td className="px-4 py-3 text-right">—</td>
-                </tr>
-              </tbody>
-            </table>
-            <p className="text-xs text-gray-400 px-4 py-3 border-t border-gray-100">
-              "Enviadas" = pedidos que receberam aquela mensagem (contador do fluxo). "Abriram o link" = pedidos novos criados pelo link;
-              entre parênteses, os que abriram e não pagaram. A compra é atribuída à mensagem em que o pedido original parou.
-              Histórico começa com o fluxo novo de recuperação.
-            </p>
+                <BarraDupla titulo={entregues !== undefined ? `Dos ${num(entregues)} entregues` : `Dos ${num(r.com_mensagem)} que receberam`}
+                  a={{ cor: "c-comprou", rotulo: "Recuperados", valor: r.recuperados, sub: `${pct(r.taxa)} · ${brl(r.receita)}` }}
+                  b={{ cor: "c-nao", rotulo: "Não compraram", valor: naoCompraram, sub: fatia(naoCompraram, base) }} />
+              </div>
+              {/* no LATAM as barras começam nos enviados: os pendentes elegíveis ficam aqui */}
+              {entregues !== undefined && (
+                <p className="nota">{num(r.elegiveis)} pendentes elegíveis · {num(r.sem_mensagem)} ainda sem mensagem.</p>
+              )}
+            </div>
+
+            {es && porEtapa()}
           </div>
-        )}
-        {/* LATAM: por motivo */}
-        {es && stats?.motivos && (
-          <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide px-4 pt-4 pb-2">Por motivo — "¿Qué te detuvo?"</p>
-            <table className="w-full text-sm">
-              <thead className="bg-gray-50 text-xs text-gray-500 uppercase">
-                <tr>
-                  <th className="text-left px-4 py-3">Motivo</th>
-                  <th className="text-left px-4 py-3">O que a página faz</th>
-                  <th className="text-right px-4 py-3">Escolheram</th>
-                  <th className="text-right px-4 py-3">Pagaram</th>
-                  <th className="text-right px-4 py-3">Taxa</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {MOTIVOS.map(m => {
-                  const d = stats.motivos![m.key] ?? { escolheram: 0, recuperados: 0 };
-                  return (
-                    <tr key={m.key} className={d.escolheram ? "" : "text-gray-400"}>
-                      <td className="px-4 py-3 font-medium">{m.rotulo}</td>
-                      <td className="px-4 py-3 text-xs text-gray-500">{m.acao}</td>
-                      <td className="px-4 py-3 text-right">{d.escolheram}</td>
-                      <td className="px-4 py-3 text-right">{d.recuperados}</td>
-                      <td className="px-4 py-3 text-right font-semibold text-avocado-700">{d.escolheram ? pct(d.recuperados / d.escolheram) : "—"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+
+          <div>
+            {!es && porEtapa()}
+            {/* LATAM: por motivo */}
+            {es && stats?.motivos && (
+              <div className="sec">
+                <h2>Por motivo <span>«¿Qué te detuvo?»</span></h2>
+                <div className="grupo">
+                  {MOTIVOS.map(m => {
+                    const d = stats.motivos![m.key] ?? { escolheram: 0, recuperados: 0 };
+                    return (
+                      <div key={m.key} className="linha">
+                        <span className="ic">{m.ic}</span>
+                        <span className="tx">
+                          <b>{m.rotulo}</b>
+                          <span className="!whitespace-normal">{m.acao}</span>
+                          <span>{num(d.escolheram)} escolheram · {num(d.recuperados)} pagaram</span>
+                        </span>
+                        <span className="dir">
+                          <b className={`num${d.recuperados ? "" : " nada"}`}>{d.escolheram ? pct(d.recuperados / d.escolheram) : "—"}</b>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
-        )}
-      </main>
-    </div>
+        </div>
+      )}
+
+      {/* o resto da explicação de cada operação: como o link funciona e de onde sai */}
+      {es ? (
+        <>
+          <p className="nota">O link abre o <b>funil de recuperação</b>: "¿Qué te detuvo?" → resolve o motivo (lista "Por motivo") → <b>oferta única: Silver com entrega hoje por US$9</b> (de US$12) → upsells normais (página, vídeo, downsell).</p>
+          <p className="nota">Se a pessoa pede outra letra (IA) ou outro estilo, o pedido novo já sai com eles; o original fica como histórico e vira "recuperado" quando o novo é pago.</p>
+          <p className="nota">Power Automate a cada 10 min → <code>/api/es/recuperacao</code> → n8n "ES - Recuperação" → e-mail com <code>?p=&lt;pedido&gt;</code>. A receita inclui os upsells do pedido recuperado.</p>
+        </>
+      ) : (
+        <p className="nota">O link <code>/recuperar/?p=&lt;pedido&gt;</code> gera um PIX novo; o pedido original vira "recuperado" quando o novo é pago.</p>
+      )}
+
+      <Abas op={op} ativa="mais" />
+    </>
   );
 }
 
-function Card({ rotulo, valor, nota, cor }: { rotulo: string; valor: string; nota?: string; cor?: string }) {
+/* Uma etapa da recuperação: à direita as compras em destaque e a taxa; receita e ticket ficam no subtítulo miúdo. */
+function LinhaEtapa({ ic, nome, sub, enviadas, d, brl }: { ic: string; nome: string; sub: string; enviadas: string; d: Etapa; brl: (v: number) => string }) {
   return (
-    <div className="bg-white rounded-xl border border-gray-200 px-4 py-4">
-      <p className="text-xs text-gray-500">{rotulo}</p>
-      <p className={`text-2xl font-bold mt-1 ${cor ?? "text-gray-900"}`}>{valor}</p>
-      {nota && <p className="text-xs text-gray-400 mt-1">{nota}</p>}
+    <div className="linha">
+      <span className="ic">{ic}</span>
+      <span className="tx">
+        <b>{nome}</b>
+        <span>{sub}</span>
+        <span className="!whitespace-normal">
+          {num(d.enviadas)} {enviadas} · {num(d.cliques)} abriram o link{d.cliques_sem_pagar ? ` (${num(d.cliques_sem_pagar)} sem pagar)` : ""} · {brl(d.receita)}{d.compras ? ` · ticket ${brl(d.ticket)}` : ""}
+        </span>
+      </span>
+      <span className="dir"><b className="num">{num(d.compras)}</b><span>compras · {pct(d.taxa)}</span></span>
     </div>
-  );
-}
-
-function LinhaEtapa({ nome, sub, d, brl }: { nome: string; sub: string; d: Etapa; brl: (v: number) => string }) {
-  return (
-    <tr>
-      <td className="px-4 py-3"><span className="font-medium text-gray-900">{nome}</span><span className="block text-xs text-gray-400">{sub}</span></td>
-      <td className="px-4 py-3 text-right">{d.enviadas}</td>
-      <td className="px-4 py-3 text-right">{d.cliques}{d.cliques_sem_pagar ? <span className="text-gray-400"> ({d.cliques_sem_pagar} sem pagar)</span> : null}</td>
-      <td className="px-4 py-3 text-right font-medium">{d.compras}</td>
-      <td className="px-4 py-3 text-right font-semibold text-avocado-700">{pct(d.taxa)}</td>
-      <td className="px-4 py-3 text-right">{brl(d.receita)}</td>
-      <td className="px-4 py-3 text-right text-gray-500">{d.compras ? brl(d.ticket) : "—"}</td>
-    </tr>
   );
 }

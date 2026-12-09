@@ -4,6 +4,8 @@ import { useSession } from "next-auth/react";
 import { useParams, useRouter } from "next/navigation";
 import { estadoVideo, PRODUCAO_LABEL, type VideoResumo } from "@/lib/video-estado";
 import { bumpsMapa, estadoCanal, linhasEntregaBr, type Cor, type LinhaEntrega } from "@/lib/br-entregas";
+import { Pil, type Tom } from "@/components/painel/Pecas";
+import { Abas } from "@/components/painel/Casca";
 
 interface Pedido {
   id: string;
@@ -43,13 +45,9 @@ interface Toast {
   texto: string;
 }
 
-const STATUS_COR: Record<string, string> = {
-  pendente:    "bg-gray-100 text-gray-600",
-  pago:        "bg-green-100 text-green-700",
-  concluido:   "bg-green-100 text-green-700",
-  cancelado:   "bg-red-100 text-red-700",
-  processando: "bg-blue-100 text-blue-700",
-};
+/* O selo do status e o do estado do vídeo, nos tons do desenho do painel */
+const STATUS_TOM: Record<string, Tom> = { pendente: "cinza", pago: "ok", concluido: "ok", cancelado: "ruim", processando: "sol" };
+const VIDEO_TOM: Record<string, Tom> = { erro: "ruim", pendente_envio: "sol", entregue: "ok" };
 
 export default function PedidoPage() {
   const { id } = useParams();
@@ -219,9 +217,10 @@ export default function PedidoPage() {
 
   if (!pedido) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <p className="text-gray-500">Carregando...</p>
-      </div>
+      <>
+        <p className="conta">Carregando...</p>
+        <Abas op="br" ativa="pedidos" />
+      </>
     );
   }
 
@@ -239,320 +238,291 @@ export default function PedidoPage() {
   const real = (x?: string | number | null) => x != null && x !== "" ? `R$ ${Number(x).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}` : null;
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <>
       {/* Toast */}
       {toast && (
-        <div className={`fixed top-5 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-xl shadow-lg text-sm font-medium ${
-          toast.tipo === "ok" ? "bg-avocado-600 text-white" : "bg-red-600 text-white"
-        }`}>
+        <div
+          className="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-xl shadow-lg text-sm font-medium"
+          style={{ background: toast.tipo === "ok" ? "var(--verde)" : "var(--terracota)", color: "var(--creme)" }}
+        >
           {toast.tipo === "ok" ? "✓" : "✕"} {toast.texto}
         </div>
       )}
 
-      {/* Header */}
-      <header className="bg-white border-b border-gray-200 px-4 sm:px-6 py-4 flex items-center gap-3">
-        <button
-          onClick={() => router.back()}
-          className="text-sm text-gray-500 hover:text-gray-800 font-medium shrink-0"
-        >
-          ← Voltar
-        </button>
-        {/* Direto pra visão geral: quem pula de pedido em pedido não precisa voltar várias vezes */}
-        <button
-          onClick={() => router.push("/dashboard")}
-          className="text-sm text-gray-500 hover:text-gray-800 font-medium shrink-0"
-        >
-          ⌂ Início
-        </button>
-        <div className="flex-1 min-w-0 flex items-center gap-3">
-          <h1 className="text-base font-bold text-gray-900 truncate">{pedido.nome}</h1>
-          <span className={`text-xs font-medium px-2.5 py-1 rounded-full shrink-0 ${STATUS_COR[pedido.status] ?? "bg-gray-100 text-gray-600"}`}>
-            {pedido.status}
-          </span>
+      {/* Cabeçalho: voltar, contato miúdo, nome e os selos. O início fica nas abas de baixo. */}
+      <button type="button" className="voltar" onClick={() => router.back()}>‹ Pedidos</button>
+      <div className="topo" style={{ paddingTop: 2 }}>
+        <small>{pedido.telefone || pedido.email?.split("?")[0]}</small>
+        <h1 className="t-g">{pedido.nome}</h1>
+        <div className="pils" style={{ marginTop: 10 }}>
+          <Pil tom={STATUS_TOM[pedido.status] ?? "cinza"}>{pedido.status}</Pil>
+          <Pil>🇧🇷 Brasil</Pil>
         </div>
-        {isAdmin && pedido.status !== "cancelado" && (
-          <button
-            onClick={cancelarPedido}
-            disabled={cancelando}
-            className="text-xs border border-red-200 text-red-400 hover:bg-red-50 hover:border-red-400 hover:text-red-600 disabled:opacity-50 font-medium rounded-lg px-3 py-1.5 transition-colors shrink-0"
-          >
-            {cancelando ? "..." : "Contato inválido"}
-          </button>
-        )}
-      </header>
+      </div>
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6 space-y-4">
+      <div className="colunas">
+        {/* ── Esquerda: entregas, funil, links das músicas e o vídeo ── */}
+        <div className="min-w-0">
 
-        {/* Atendimento: a barra de status de sempre. O admin vê o Funil e as Entregas (como no ES). */}
-        {!isAdmin && (
-          <div className="bg-white rounded-xl border border-gray-200 px-4 sm:px-6 py-4 flex flex-wrap gap-4 sm:gap-8">
-            <StatusIndicator label="Música gerada" ativo={musicaGerada} corAtivo="text-green-600" corInativo="text-red-500" />
-            <StatusIndicator label="WhatsApp" ativo={pedido.entrega_whatsapp} corAtivo="text-green-600" corInativo="text-yellow-600" labelAtivo="Entregue" labelInativo="Não entregue" />
-            <StatusIndicator label="E-mail" ativo={pedido.entrega_email} corAtivo="text-green-600" corInativo="text-yellow-600" labelAtivo="Entregue" labelInativo="Não entregue" />
-            {pedido.data_pedido && (
-              <div className="flex flex-col gap-0.5">
-                <span className="text-xs text-gray-400">Data do pedido</span>
-                <span className="text-sm font-medium text-gray-700">{dt(pedido.data_pedido)}</span>
+          {/* Atendimento: a situação de sempre. O admin vê as Entregas e o Funil (como no ES). */}
+          {!isAdmin && (
+            <div className="sec">
+              <h2>Entregas</h2>
+              <div className="grupo">
+                <div className="kv"><span>Música gerada</span><b className={musicaGerada ? "ok" : "erro"}>{musicaGerada ? "✓ Sim" : "✕ Não"}</b></div>
+                <div className="kv"><span>WhatsApp</span><b className={pedido.entrega_whatsapp ? "ok" : "pend"}>{pedido.entrega_whatsapp ? "✓ Entregue" : "✕ Não entregue"}</b></div>
+                <div className="kv"><span>E-mail</span><b className={pedido.entrega_email ? "ok" : "pend"}>{pedido.entrega_email ? "✓ Entregue" : "✕ Não entregue"}</b></div>
+                <Kv rotulo="Data do pedido" valor={dt(pedido.data_pedido)} />
               </div>
-            )}
-          </div>
-        )}
-
-        {/* Funil de ofertas — a venda da frente (os bumps vêm no mesmo Pix) e o upsell de vídeo */}
-        {isAdmin && (
-          <section className="bg-white rounded-xl border border-gray-200 p-5">
-            <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-4">Funil de ofertas</h2>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-              <OfertaBox titulo="Venda inicial" descricao={`Música · ${pedido.plano}`} status={pedido.status} valor={real(pedido.valor)} rastreado={!!pedido.rastreado} />
-              <OfertaBox titulo="Bump" descricao="Vídeo com letra" status={bumps.video ? pedido.status : null} valor={real(bumps.video)} />
-              <OfertaBox titulo="Bump" descricao={`Estilo extra${pedido.estilo2 ? ` · ${pedido.estilo2}` : ""}`} status={bumps.estilo ? pedido.status : null} valor={real(bumps.estilo)} />
-              <OfertaBox titulo="Bump" descricao="Página Premium" status={bumps.pagina ? pedido.status : null} valor={real(bumps.pagina)} />
-              <OfertaBox titulo="Upsell" descricao="Vídeo com fotos" status={v && !videoLetra ? v.status : null} valor={v && !videoLetra ? real(v.valor) : null} rastreado={v && !videoLetra ? !!v.rastreado : undefined} />
             </div>
-          </section>
-        )}
+          )}
 
-        {/* Entregas — cor do estado pela regra de lib/br-entregas.ts (a mesma do início) */}
-        {isAdmin && (
-          <section className="bg-white rounded-xl border border-gray-200 p-5">
-            <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-4">Entregas</h2>
-            <div className="divide-y divide-gray-100">
-              <Entrega label="Música — venda inicial" linha={linha("musica")} quando={pedido.data_entrega} />
-              <Entrega label="Página Premium — bump" linha={linha("pagina")} />
-              <Entrega label="Estilo extra — bump" linha={linha("estilo")} />
-              <Entrega label="Vídeo com letra — bump" linha={videoLetra || bumps.video ? linha("video") : undefined} quando={v?.concluido_em} />
-              <Entrega label="Vídeo com fotos — upsell" linha={!videoLetra && !bumps.video ? linha("video") : undefined} quando={v?.concluido_em} />
+          {/* Entregas — cor do estado pela regra de lib/br-entregas.ts (a mesma do início) */}
+          {isAdmin && (
+            <div className="sec">
+              <h2>Entregas</h2>
+              <div className="grupo">
+                <Entrega label="Música — venda inicial" linha={linha("musica")} quando={pedido.data_entrega} />
+                <Entrega label="Página Premium — bump" linha={linha("pagina")} />
+                <Entrega label="Estilo extra — bump" linha={linha("estilo")} />
+                <Entrega label="Vídeo com letra — bump" linha={videoLetra || bumps.video ? linha("video") : undefined} quando={v?.concluido_em} />
+                <Entrega label="Vídeo com fotos — upsell" linha={!videoLetra && !bumps.video ? linha("video") : undefined} quando={v?.concluido_em} />
+              </div>
             </div>
-          </section>
-        )}
+          )}
 
-        {/* Cliente + Pedido */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <section className="bg-white rounded-xl border border-gray-200 p-5">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Cliente</h2>
+          {/* Funil de ofertas — a venda da frente (os bumps vêm no mesmo Pix) e o upsell de vídeo */}
+          {isAdmin && (
+            <div className="sec">
+              <h2>Funil de ofertas</h2>
+              <div className="ofertas">
+                <OfertaBox titulo="Venda inicial" descricao={`Música · ${pedido.plano}`} status={pedido.status} valor={real(pedido.valor)} rastreado={!!pedido.rastreado} />
+                <OfertaBox titulo="Bump" descricao="Vídeo com letra" status={bumps.video ? pedido.status : null} valor={real(bumps.video)} />
+                <OfertaBox titulo="Bump" descricao={`Estilo extra${pedido.estilo2 ? ` · ${pedido.estilo2}` : ""}`} status={bumps.estilo ? pedido.status : null} valor={real(bumps.estilo)} />
+                <OfertaBox titulo="Bump" descricao="Página Premium" status={bumps.pagina ? pedido.status : null} valor={real(bumps.pagina)} />
+                <OfertaBox titulo="Upsell" descricao="Vídeo com fotos" status={v && !videoLetra ? v.status : null} valor={v && !videoLetra ? real(v.valor) : null} rastreado={v && !videoLetra ? !!v.rastreado : undefined} />
+              </div>
+            </div>
+          )}
+
+          {/* Músicas — um bloco de links por música */}
+          <Musica
+            titulo="Música 1"
+            sub="venda inicial"
+            nomeArquivo={pedido.nome}
+            songId={pedido.song_id}
+            linkPagina={pedido.link_pagina}
+            linkBasica={pedido.link_basica}
+            linkAudio={pedido.link_audio}
+            linkMp4={pedido.link_mp4}
+          />
+          {bumps.estilo && (
+            <Musica
+              titulo="Música 2"
+              sub={`estilo extra${pedido.estilo2 ? ` (${pedido.estilo2})` : ""}`}
+              nomeArquivo={`${pedido.nome} ${pedido.estilo2 ?? ""}`.trim()}
+              songId={pedido.song_id2 ?? undefined}
+              linkPagina={pedido.link_pagina2 ?? undefined}
+              linkAudio={pedido.link_audio2 ?? undefined}
+            />
+          )}
+
+          {/* Bump do vídeo pago e o vídeo não foi criado (o Pix caiu e a criação falhou) — só admin */}
+          {isAdmin && bumps.video && !v && pedido.status === "pago" && (
+            <div className="sec">
+              <h2>🎬 Vídeo com letra <span>order bump</span></h2>
+              <div className="pils" style={{ margin: "0 4px" }}><Pil tom="ruim">Vídeo não criado</Pil></div>
+              <div className="aviso ruim solto">Pago no Pix da música ({real(bumps.video)}), mas o vídeo não foi criado. Criar agora manda o e-mail das fotos; sem fotos, sai sozinho em 2 h.</div>
+              <button type="button" className="btn" onClick={() => acionarEnvio("criar_video")} disabled={!!enviando}>
+                {enviando === "criar_video" ? "Criando..." : "🎬 Criar vídeo"}
+              </button>
+            </div>
+          )}
+
+          {/* Vídeo — dois tipos: com letra (order bump, no Pix da música) ou só de fotos (upsell /upvideo).
+              A atendente pega o link e o arquivo aqui; o detalhe da produção é do admin. */}
+          {pedido.video && (() => {
+            const v = pedido.video;
+            const e = estadoVideo(v);
+            const dt = (d?: string | Date | null) => d ? new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : null;
+            const valor = v.valor != null ? ` · R$ ${Number(v.valor).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}` : "";
+            return (
+              <div className="sec">
+                <h2>{videoLetra ? "🎬 Vídeo com letra" : "🎬 Vídeo com fotos"} <span>{videoLetra ? "order bump" : "upsell"}</span></h2>
+                <div className="pils" style={{ margin: "0 4px" }}><Pil tom={VIDEO_TOM[e.chave] ?? "cinza"}>{e.rotulo}</Pil></div>
+                {e.chave === "erro" || e.chave === "pendente_envio"
+                  ? <div className={`aviso solto${e.chave === "erro" ? " ruim" : ""}`}>{e.detalhe}</div>
+                  : <p className="nota">{e.detalhe}</p>}
+
+                <div className="grupo" style={{ marginTop: 14 }}>
+                  <Kv rotulo="Venda" valor={v.status === "pago" ? `Pago${valor}${isAdmin ? (videoLetra ? " (order bump)" : " (upsell)") : ""}` : "Não pagou"} />
+                  <Kv rotulo="Produção" valor={PRODUCAO_LABEL[v.producao] ?? v.producao} />
+                  <Kv rotulo="Fotos" valor={v.fotos_qtd ? `${v.fotos_qtd} enviadas` : "nenhuma"} />
+                  <Kv rotulo="Entrega WhatsApp" valor={v.entrega_whatsapp ? "✓ Enviado" : "✕ Não enviado"} cls={v.entrega_whatsapp ? "ok" : ""} />
+                  {isAdmin && <Kv rotulo="Entrega e-mail" valor={estado("video", "email") === "ok" ? "✓ Enviado" : estado("video", "email") === "erro" ? "✕ Erro" : "—"} cls={estado("video", "email") === "ok" ? "ok" : estado("video", "email") === "erro" ? "erro" : "nada"} />}
+                  {/* A linha do tempo é diagnóstico de operação: não ajuda quem está no
+                      atendimento e só compete por atenção com o estado e os botões. Só para o admin. */}
+                  {isAdmin && (
+                    <>
+                      <Kv rotulo={videoLetra ? "Pedido de fotos" : "Link enviado"} valor={dt(v.enviado_em) ?? "—"} />
+                      <Kv rotulo="Abriu o link" valor={dt(v.aberto_em) ?? "—"} />
+                      <Kv rotulo={videoLetra ? "Fotos em" : "Pago em"} valor={dt(videoLetra ? v.fotos_em : v.pago_em) ?? "—"} />
+                      <Kv rotulo="Concluído em" valor={dt(v.concluido_em) ?? "—"} />
+                    </>
+                  )}
+                </div>
+                {/* Rastreio: também só para o admin */}
+                {isAdmin && v.status === "pago" && !videoLetra && (
+                  <p className="conta" style={{ paddingBottom: 0 }}>
+                    {v.rastreado ? "✓ Venda registrada na UTMify" : "Venda ainda não registrada na UTMify (sem rastreio)"}
+                  </p>
+                )}
+
+                <div className="links" style={{ marginTop: 14 }}>
+                  {v.video_url && (
+                    <a
+                      href={`/api/download?url=${encodeURIComponent(v.video_url)}&filename=${encodeURIComponent(`video-${pedido.nome || "cliente"}.mp4`)}`}
+                      className="chip sel inline-flex items-center"
+                    >
+                      ⬇️ Baixar vídeo
+                    </a>
+                  )}
+                  {v.video_url && <LinkBtn href={v.video_url} label="▶️ Ver vídeo" />}
+                  <LinkBtn href={v.link} label="🔗 Página do cliente" />
+                </div>
+                {e.chave === "erro" && (
+                  <button type="button" className="btn" onClick={refazerVideo} disabled={refazendoVideo}>
+                    {refazendoVideo ? "Enviando..." : "🔄 Mandar pra produção de novo"}
+                  </button>
+                )}
+                {isAdmin && videoLetra && v.producao === "aguardando_fotos" && (
+                  <button type="button" className="btn tinto" onClick={() => acionarEnvio("fotos")} disabled={!!enviando}>
+                    {enviando === "fotos" ? "Enviando..." : "📧 Reenviar pedido de fotos"}
+                  </button>
+                )}
+                {e.chave === "pendente_envio" && (
+                  <p className="nota">Baixe o vídeo e mande pro cliente no WhatsApp <span className="font-mono">{pedido.telefone}</span>.</p>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+
+        {/* ── Direita: cliente, pedido, letra e ações ── */}
+        <div className="min-w-0">
+
+          <div className="sec">
+            <h2>
+              Cliente
               {isAdmin && (
-                <button
-                  onClick={normalizarDados}
-                  disabled={normalizando}
-                  className="text-xs text-gray-500 hover:text-gray-800 border border-gray-200 hover:border-gray-300 rounded-md px-2 py-1 disabled:opacity-40 transition-colors"
-                >
+                <button type="button" onClick={normalizarDados} disabled={normalizando} className="disabled:opacity-40">
                   {normalizando ? "..." : "Normalizar"}
                 </button>
               )}
-            </div>
-            <div className="space-y-3">
-              <Campo label="Nome" valor={pedido.nome} />
-              <Campo label="Telefone" valor={pedido.telefone} />
-              <Campo label="E-mail" valor={pedido.email?.split("?")[0]} />
+            </h2>
+            <div className="grupo">
+              <Kv rotulo="Nome" valor={pedido.nome} />
+              <Kv rotulo="Telefone" valor={pedido.telefone} />
+              <Kv rotulo="E-mail" valor={pedido.email?.split("?")[0]} />
             </div>
             {resultadoNorm && (
-              <p className="text-xs text-green-600 font-medium mt-3">
+              <div className="aviso bom">
                 ✓ {resultadoNorm.emails} e-mails · {resultadoNorm.telefones} telefones · {resultadoNorm.nomes} nomes
-              </p>
+              </div>
             )}
-          </section>
+          </div>
 
-          <section className="bg-white rounded-xl border border-gray-200 p-5">
-            <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-4">Pedido</h2>
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
-                <Campo label="Plano" valor={pedido.plano} capitalize />
-                <Campo label="Estilo" valor={pedido.estilo2 ? `${pedido.estilo ?? "—"} · extra: ${pedido.estilo2}` : pedido.estilo} />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                {isAdmin && <Campo label="Valor" valor={real(pedido.valor)} />}
-                <Campo label="Entrega principal" valor={dt(pedido.data_entrega)} />
-              </div>
+          <div className="sec">
+            <h2>Pedido</h2>
+            <div className="grupo">
+              <Kv rotulo="Plano" valor={pedido.plano} capitalize />
+              <Kv rotulo="Estilo" valor={pedido.estilo2 ? `${pedido.estilo ?? "—"} · extra: ${pedido.estilo2}` : pedido.estilo} />
+              {isAdmin && <Kv rotulo="Valor" valor={real(pedido.valor)} />}
+              <Kv rotulo="Entrega principal" valor={dt(pedido.data_entrega)} />
               {(linha("pagina")?.quando || linha("estilo")?.quando) && (
-                <div className="grid grid-cols-2 gap-3">
-                  <Campo label="Entrega da Página Premium" valor={dt(linha("pagina")?.quando)} />
-                  <Campo label="Entrega do estilo extra" valor={dt(linha("estilo")?.quando)} />
-                </div>
+                <>
+                  <Kv rotulo="Entrega da Página Premium" valor={dt(linha("pagina")?.quando)} />
+                  <Kv rotulo="Entrega do estilo extra" valor={dt(linha("estilo")?.quando)} />
+                </>
               )}
-              <Campo label="Data do pedido" valor={dt(pedido.data_pedido)} />
-              <Campo label="ID do pedido" valor={pedido.id} mono />
+              <Kv rotulo="Data do pedido" valor={dt(pedido.data_pedido)} />
+              <Kv rotulo="ID do pedido" valor={pedido.id} mono />
             </div>
-          </section>
-        </div>
+          </div>
 
-        {/* Músicas — um bloco por música */}
-        <Musica
-          titulo="Música 1 — venda inicial"
-          nomeArquivo={pedido.nome}
-          songId={pedido.song_id}
-          linkPagina={pedido.link_pagina}
-          linkBasica={pedido.link_basica}
-          linkAudio={pedido.link_audio}
-          linkMp4={pedido.link_mp4}
-        />
-        {bumps.estilo && (
-          <Musica
-            titulo={`Música 2 — estilo extra${pedido.estilo2 ? ` (${pedido.estilo2})` : ""}`}
-            nomeArquivo={`${pedido.nome} ${pedido.estilo2 ?? ""}`.trim()}
-            songId={pedido.song_id2 ?? undefined}
-            linkPagina={pedido.link_pagina2 ?? undefined}
-            linkAudio={pedido.link_audio2 ?? undefined}
-          />
-        )}
-
-        {/* Letra e Estilo */}
-        <section className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-4">Letra e Estilo</h2>
-          <div className="mb-3">
-            <label className="block text-xs text-gray-400 mb-1">Estilo musical</label>
+          {/* Letra e estilo */}
+          <div className="sec">
+            <h2>Letra e estilo</h2>
+            <label className="block" style={{ padding: "0 4px", fontSize: ".8125rem", color: "var(--texto-2)" }}>Estilo musical</label>
             <input
               type="text"
               value={estilo}
               onChange={(e) => setEstilo(e.target.value)}
               placeholder="Ex: Gospel, Sertanejo, Funk..."
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-avocado-500"
+              className="campo"
+              style={{ marginTop: 6 }}
             />
-          </div>
-          <label className="block text-xs text-gray-400 mb-1">Letra</label>
-          <textarea
-            value={letra}
-            onChange={(e) => setLetra(e.target.value)}
-            rows={14}
-            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-avocado-500 resize-y"
-          />
-          <button
-            onClick={salvarLetra}
-            disabled={salvando || !temAlteracao}
-            className={`mt-3 font-medium rounded-lg px-5 py-2 text-sm transition-all disabled:opacity-40 ${
-              temAlteracao
-                ? "bg-avocado-600 hover:bg-avocado-700 text-white shadow-sm"
-                : "bg-gray-200 text-gray-500 cursor-default"
-            }`}
-          >
-            {salvando ? "Salvando..." : temAlteracao ? "Salvar alterações ●" : "Salvar alterações"}
-          </button>
-        </section>
-
-        {/* Ações — todos os botões aqui, no formato do ES */}
-        <section className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100">
-          <Acao
-            titulo="Enviar música"
-            descricao="Envia a música por WhatsApp e e-mail (o envio de sempre)."
-            rotulo={enviando === "tudo" ? "Enviando..." : "Enviar"}
-            cor="bg-blue-600 hover:bg-blue-700"
-            disabled={!!enviando || acionando}
-            onClick={() => acionarEnvio("tudo")}
-          />
-          {isAdmin && pedido.bumps && (
-            <Acao
-              titulo="Envio geral"
-              descricao="Um e-mail só com a música e tudo o que já foi gerado do pedido (página, estilo extra, vídeo)."
-              rotulo={enviando === "geral" ? "Enviando..." : "Enviar"}
-              cor="bg-blue-600 hover:bg-blue-700"
-              disabled={!!enviando || acionando}
-              onClick={() => acionarEnvio("geral")}
+            <label className="block" style={{ padding: "12px 4px 0", fontSize: ".8125rem", color: "var(--texto-2)" }}>Letra</label>
+            <textarea
+              value={letra}
+              onChange={(e) => setLetra(e.target.value)}
+              rows={14}
+              className="campo block font-mono text-sm resize-y"
+              style={{ marginTop: 6 }}
             />
-          )}
-          <Acao
-            titulo="Gerar música principal"
-            descricao="Reenvia para produção e atualiza a música do cliente."
-            rotulo={acionando ? "Gerando..." : "Gerar e enviar"}
-            disabled={!!enviando || acionando}
-            onClick={acionarN8n}
-          />
-        </section>
-
-        {/* Bump do vídeo pago e o vídeo não foi criado (o Pix caiu e a criação falhou) — só admin */}
-        {isAdmin && bumps.video && !v && pedido.status === "pago" && (
-          <section className="rounded-xl border p-5 bg-red-50 border-red-200">
-            <div className="flex items-start justify-between gap-3 mb-3">
-              <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide">🎬 Vídeo com letra — order bump</h2>
-              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-red-100 text-red-700">Vídeo não criado</span>
-            </div>
-            <p className="text-sm text-red-700 mb-4">Pago no Pix da música ({real(bumps.video)}), mas o vídeo não foi criado. Criar agora manda o e-mail das fotos; sem fotos, sai sozinho em 2 h.</p>
-            <button onClick={() => acionarEnvio("criar_video")} disabled={!!enviando}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-sm font-medium transition-colors">
-              {enviando === "criar_video" ? "Criando..." : "🎬 Criar vídeo"}
+            <button
+              type="button"
+              onClick={salvarLetra}
+              disabled={salvando || !temAlteracao}
+              className={temAlteracao ? "btn" : "btn tinto"}
+            >
+              {salvando ? "Salvando..." : temAlteracao ? "Salvar alterações ●" : "Salvar alterações"}
             </button>
-          </section>
-        )}
+          </div>
 
-        {/* Vídeo — dois tipos: com letra (order bump, no Pix da música) ou só de fotos (upsell /upvideo).
-            A atendente pega o link e o arquivo aqui; o detalhe da produção é do admin. */}
-        {pedido.video && (() => {
-          const v = pedido.video;
-          const e = estadoVideo(v);
-          const dt = (d?: string | Date | null) => d ? new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : null;
-          const valor = v.valor != null ? ` · R$ ${Number(v.valor).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}` : "";
-          return (
-            <section className={`rounded-xl border p-5 ${e.chave === "erro" ? "bg-red-50 border-red-200" : e.chave === "pendente_envio" ? "bg-yellow-50 border-yellow-200" : "bg-white border-gray-200"}`}>
-              <div className="flex items-start justify-between gap-3 mb-4">
-                <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide">{videoLetra ? "🎬 Vídeo com letra — order bump" : "🎬 Vídeo com fotos — upsell"}</h2>
-                <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${e.cor}`}>{e.rotulo}</span>
-              </div>
-              <p className={`text-sm mb-4 ${e.chave === "erro" ? "text-red-700" : e.chave === "pendente_envio" ? "text-yellow-800" : "text-gray-600"}`}>{e.detalhe}</p>
+          {/* Ações — todos os botões aqui, no formato do ES */}
+          <div className="sec">
+            <h2>Ações</h2>
+            <Acao
+              classe="btn"
+              rotulo={enviando === "tudo" ? "Enviando..." : "Enviar música"}
+              descricao="Envia a música por WhatsApp e e-mail (o envio de sempre)."
+              disabled={!!enviando || acionando}
+              onClick={() => acionarEnvio("tudo")}
+            />
+            {isAdmin && pedido.bumps && (
+              <Acao
+                classe="btn tinto"
+                rotulo={enviando === "geral" ? "Enviando..." : "Envio geral"}
+                descricao="Um e-mail só com a música e tudo o que já foi gerado do pedido (página, estilo extra, vídeo)."
+                disabled={!!enviando || acionando}
+                onClick={() => acionarEnvio("geral")}
+              />
+            )}
+            <Acao
+              classe="btn tinto"
+              rotulo={acionando ? "Gerando..." : "Gerar música principal"}
+              descricao="Reenvia para produção e atualiza a música do cliente."
+              disabled={!!enviando || acionando}
+              onClick={acionarN8n}
+            />
+            {isAdmin && pedido.status !== "cancelado" && (
+              <button type="button" className="btn liso" onClick={cancelarPedido} disabled={cancelando}>
+                {cancelando ? "..." : "Contato inválido"}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
 
-              <div className={`grid grid-cols-2 gap-3 mb-4 ${isAdmin ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}>
-                <Campo label="Venda" valor={v.status === "pago" ? `Pago${valor}${isAdmin ? (videoLetra ? " (order bump)" : " (upsell)") : ""}` : "Não pagou"} />
-                <Campo label="Produção" valor={PRODUCAO_LABEL[v.producao] ?? v.producao} />
-                <Campo label="Fotos" valor={v.fotos_qtd ? `${v.fotos_qtd} enviadas` : "nenhuma"} />
-                <Campo label="Entrega WhatsApp" valor={v.entrega_whatsapp ? "✓ Enviado" : "✕ Não enviado"} />
-                {isAdmin && <Campo label="Entrega e-mail" valor={estado("video", "email") === "ok" ? "✓ Enviado" : estado("video", "email") === "erro" ? "✕ Erro" : "—"} />}
-              </div>
-              {/* Rastreio e linha do tempo são diagnóstico de operação: não
-                  ajudam quem está no atendimento e só competem por atenção
-                  com o estado e os botões. Ficam só para o admin. */}
-              {isAdmin && v.status === "pago" && !videoLetra && (
-                <p className={`text-xs font-medium mb-4 ${v.rastreado ? "text-avocado-600" : "text-blue-700"}`}>
-                  {v.rastreado ? "✓ Venda registrada na UTMify" : "Venda ainda não registrada na UTMify (sem rastreio)"}
-                </p>
-              )}
-              {isAdmin && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-                  <Campo label={videoLetra ? "Pedido de fotos" : "Link enviado"} valor={dt(v.enviado_em) ?? "—"} />
-                  <Campo label="Abriu o link" valor={dt(v.aberto_em) ?? "—"} />
-                  <Campo label={videoLetra ? "Fotos em" : "Pago em"} valor={dt(videoLetra ? v.fotos_em : v.pago_em) ?? "—"} />
-                  <Campo label="Concluído em" valor={dt(v.concluido_em) ?? "—"} />
-                </div>
-              )}
-
-              <div className="flex flex-wrap gap-2">
-                {e.chave === "erro" && (
-                  <button
-                    onClick={refazerVideo}
-                    disabled={refazendoVideo}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-sm font-medium transition-colors"
-                  >
-                    {refazendoVideo ? "Enviando..." : "🔄 Mandar pra produção de novo"}
-                  </button>
-                )}
-                {v.video_url && (
-                  <a
-                    href={`/api/download?url=${encodeURIComponent(v.video_url)}&filename=${encodeURIComponent(`video-${pedido.nome || "cliente"}.mp4`)}`}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-avocado-600 hover:bg-avocado-700 text-white text-sm font-medium transition-colors"
-                  >
-                    ⬇️ Baixar vídeo
-                  </a>
-                )}
-                {v.video_url && <LinkBtn href={v.video_url} label="▶️ Ver vídeo" />}
-                <LinkBtn href={v.link} label="🔗 Página do cliente" />
-                {isAdmin && videoLetra && v.producao === "aguardando_fotos" && (
-                  <button onClick={() => acionarEnvio("fotos")} disabled={!!enviando}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-50 text-gray-700 text-sm font-medium transition-colors">
-                    {enviando === "fotos" ? "Enviando..." : "📧 Reenviar pedido de fotos"}
-                  </button>
-                )}
-              </div>
-              {e.chave === "pendente_envio" && (
-                <p className="text-xs text-yellow-800 mt-3">Baixe o vídeo e mande pro cliente no WhatsApp <span className="font-mono">{pedido.telefone}</span>.</p>
-              )}
-            </section>
-          );
-        })()}
-
-      </main>
-    </div>
+      <Abas op="br" ativa="pedidos" />
+    </>
   );
 }
 
 /* ── Sub-componentes ── */
 
+/* Um cartão do funil: o produto em cima, o estado no meio, o tipo da oferta e o valor embaixo */
 function OfertaBox({
   titulo, descricao, status, valor, rastreado,
 }: {
@@ -560,155 +530,114 @@ function OfertaBox({
   /** undefined = não mostra (o bump vai na venda da frente) */
   rastreado?: boolean;
 }) {
-  const cor =
-    status === "pago"       ? "border-avocado-300 bg-avocado-50"
-    : status === "recusado" ? "border-gray-200 bg-gray-50 opacity-60"
-    : status                ? "border-yellow-200 bg-yellow-50"
-    : "border-dashed border-gray-200 bg-white opacity-50";
+  // sim = comprado · nao = não optado ou recusado · sem classe = ainda não pagou
+  const cls = status === "pago" ? "sim" : !status || status === "recusado" ? "nao" : "";
 
   return (
-    <div className={`rounded-lg border p-3 ${cor}`}>
-      <p className="text-xs font-semibold text-gray-700">{titulo}</p>
-      <p className="text-[11px] text-gray-500 mb-1.5">{descricao}</p>
-      <p className="text-sm font-medium text-gray-800">{status ?? "não optado"}</p>
-      {valor && <p className="text-xs text-gray-500 tabular-nums mt-0.5">{valor}</p>}
+    <div className={`oferta ${cls}`}>
+      <small>{descricao}</small>
+      <b>{status ?? "não optado"}</b>
+      <em className="num">{titulo}{valor ? ` · ${valor}` : ""}</em>
       {status === "pago" && rastreado !== undefined && (
-        <p className={`text-[11px] font-medium mt-1.5 ${rastreado ? "text-avocado-600" : "text-blue-700"}`}>
-          {rastreado ? "✓ UTMify" : "Sem rastreio"}
-        </p>
+        <em>{rastreado ? "✓ UTMify" : "Sem rastreio"}</em>
       )}
     </div>
   );
 }
 
-/* Uma linha de Entregas, no desenho do ES; a cor vem de lib/br-entregas.ts:
+/* Uma linha de Entregas; a cor vem de lib/br-entregas.ts:
      verde entregue · amarelo erro no envio / não enviado · vermelho pago e nada gerado · cinza em produção */
-const COR_TEXTO: Record<Cor, string> = { verde: "text-green-600", amarelo: "text-yellow-600", vermelho: "text-red-600", cinza: "text-gray-500" };
+const COR_KV: Record<Cor, string> = { verde: "ok", amarelo: "pend", vermelho: "erro", cinza: "" };
 
 function Entrega({ label, linha, quando }: { label: string; linha?: LinhaEntrega; quando?: string | Date | null }) {
   if (!linha) {
-    return (
-      <div className="flex items-center justify-between gap-3 py-2.5">
-        <span className="text-sm text-gray-300">{label}</span>
-        <span className="text-xs text-gray-300 shrink-0">não comprado</span>
-      </div>
-    );
+    return <div className="kv"><span>{label}</span><b className="nada">não comprado</b></div>;
   }
   // amarelo por erro: diz em qual canal
   const canais = [linha.whats === "erro" ? "WhatsApp" : null, linha.email === "erro" ? "e-mail" : null].filter(Boolean);
   return (
-    <div className="flex items-center justify-between gap-3 py-2.5">
-      <span className="text-sm text-gray-700">{label}</span>
-      <span className={`text-sm font-medium shrink-0 text-right ${COR_TEXTO[linha.cor]}`}>
+    <div className="kv">
+      <span>{label}</span>
+      <b className={COR_KV[linha.cor]} style={linha.cor === "cinza" ? { color: "var(--texto-2)" } : undefined}>
         {linha.texto}{canais.length ? ` (${canais.join(" e ")})` : ""}
         {linha.cor === "verde" && (quando ?? linha.quando) && (
-          <span className="text-xs font-normal text-gray-400 ml-2">
+          <small className="num block" style={{ fontWeight: 500, color: "var(--texto-3)" }}>
             {new Date((quando ?? linha.quando)!).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
-          </span>
+          </small>
         )}
-      </span>
+      </b>
     </div>
   );
 }
 
+/* Uma ação: o botão e, embaixo, o que ele faz */
 function Acao({
-  titulo, descricao, rotulo, disabled, onClick, cor = "bg-avocado-600 hover:bg-avocado-700",
+  rotulo, descricao, disabled, onClick, classe,
 }: {
-  titulo: string; descricao: string; rotulo: string; disabled: boolean;
-  onClick: () => void; cor?: string;
+  rotulo: string; descricao: string; disabled: boolean;
+  onClick: () => void; classe: string;
 }) {
   return (
-    <div className="p-5 flex items-center justify-between gap-4">
-      <div>
-        <p className="text-sm font-medium text-gray-700">{titulo}</p>
-        <p className="text-xs text-gray-400 mt-0.5">{descricao}</p>
-      </div>
-      <button
-        onClick={onClick}
-        disabled={disabled}
-        className={`shrink-0 ${cor} disabled:opacity-50 text-white font-medium rounded-lg px-5 py-2 text-sm transition-colors`}
-      >
-        {rotulo}
-      </button>
-    </div>
+    <>
+      <button type="button" className={classe} onClick={onClick} disabled={disabled}>{rotulo}</button>
+      <p className="nota text-center" style={{ paddingTop: 6 }}>{descricao}</p>
+    </>
   );
 }
 
+/* Os links de uma música (página, áudio, MP4) */
 function Musica({
-  titulo, nomeArquivo, songId, linkPagina, linkBasica, linkAudio, linkMp4,
+  titulo, sub, nomeArquivo, songId, linkPagina, linkBasica, linkAudio, linkMp4,
 }: {
-  titulo: string; nomeArquivo: string; songId?: string;
+  titulo: string; sub: string; nomeArquivo: string; songId?: string;
   linkPagina?: string; linkBasica?: string; linkAudio?: string; linkMp4?: string;
 }) {
   const temAlgo = songId || linkPagina || linkBasica || linkAudio || linkMp4;
   if (!temAlgo) {
     return (
-      <section className="bg-white rounded-xl border border-dashed border-gray-200 p-5">
-        <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide">{titulo}</h2>
-        <p className="text-sm text-gray-400 mt-2">Ainda não gerada.</p>
-      </section>
+      <div className="sec">
+        <h2>{titulo} <span>{sub}</span></h2>
+        <p className="conta" style={{ paddingTop: 0 }}>Ainda não gerada.</p>
+      </div>
     );
   }
 
   return (
-    <section className="bg-white rounded-xl border border-gray-200 p-5">
-      <div className="flex items-center justify-between mb-4 gap-3">
-        <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide">{titulo}</h2>
-        {songId && <span className="text-[11px] font-mono text-gray-400 truncate">{songId}</span>}
-      </div>
-      <div className="flex flex-wrap gap-2">
+    <div className="sec">
+      <h2>{titulo} <span>{sub}</span></h2>
+      <div className="links">
         {linkPagina && <LinkBtn href={linkPagina} label="🔗 Página Premium" />}
         {linkBasica && <LinkBtn href={linkBasica} label="🔗 Página Básica" />}
         {linkAudio && (
           <a
             href={`/api/download?url=${encodeURIComponent(linkAudio)}&filename=${encodeURIComponent(`${nomeArquivo || "audio"}.mp3`)}`}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-gray-200 text-sm text-gray-700 hover:bg-gray-50 hover:border-gray-300 transition-colors font-medium"
+            className="chip inline-flex items-center"
           >
             🎵 Áudio
           </a>
         )}
         {linkMp4 && <LinkBtn href={linkMp4} label="🎬 MP4" />}
       </div>
-    </section>
-  );
-}
-
-function StatusIndicator({
-  label, ativo, corAtivo, corInativo,
-  labelAtivo = "Sim", labelInativo = "Não",
-}: {
-  label: string;
-  ativo: boolean;
-  corAtivo: string;
-  corInativo: string;
-  labelAtivo?: string;
-  labelInativo?: string;
-}) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <span className="text-xs text-gray-400">{label}</span>
-      <span className={`text-sm font-semibold flex items-center gap-1 ${ativo ? corAtivo : corInativo}`}>
-        {ativo ? "✓" : "✕"} {ativo ? labelAtivo : labelInativo}
-      </span>
+      {songId && <p className="conta font-mono break-all" style={{ paddingBottom: 0 }}>{songId}</p>}
     </div>
   );
 }
 
-function Campo({
-  label, valor, capitalize, mono,
+/* Uma linha rótulo/valor de um .grupo; sem valor, não aparece */
+function Kv({
+  rotulo, valor, cls = "", capitalize, mono,
 }: {
-  label: string;
+  rotulo: string;
   valor?: string | null;
+  cls?: string;
   capitalize?: boolean;
   mono?: boolean;
 }) {
   if (!valor) return null;
   return (
-    <div>
-      <p className="text-xs text-gray-400 mb-0.5">{label}</p>
-      <p className={`text-sm font-medium text-gray-800 break-words ${capitalize ? "capitalize" : ""} ${mono ? "font-mono text-xs" : ""}`}>
-        {valor}
-      </p>
+    <div className="kv">
+      <span>{rotulo}</span>
+      <b className={`${cls} ${capitalize ? "capitalize" : ""} ${mono ? "font-mono text-xs" : ""}`}>{valor}</b>
     </div>
   );
 }
@@ -720,7 +649,7 @@ function LinkBtn({ href, label, download }: { href: string; label: string; downl
       target="_blank"
       rel="noreferrer"
       {...(download ? { download: true } : {})}
-      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-gray-200 text-sm text-gray-700 hover:bg-gray-50 hover:border-gray-300 transition-colors font-medium"
+      className="chip inline-flex items-center"
     >
       {label}
     </a>

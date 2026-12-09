@@ -1,10 +1,13 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Titulo, Pil, Caixa, BarraDupla, num } from "@/components/painel/Pecas";
 
 /* O painel do APP (/dashboard/app): só o desenho. Quem busca os dados é a página
-   (app/dashboard/app/page.tsx → /api/es/app). Mesmo visual do painel ES.
-   As peças exportadas (Card, Selo, Linha…) também desenham a página do cliente. */
+   (app/dashboard/app/page.tsx → /api/es/app). Quatro abas: Resumo — sempre o total —,
+   Quiz V3, Clientes e Movimento; as datas são um filtro das listas.
+   As peças exportadas (Selo, Linha…) também desenham a página do cliente. */
 
 export type LinhaApp = { quando: string; email: string; nome?: string | null; tipo: string; valor: number; detalhe: string | null; pedido_id: string | null };
 export type ContaApp = {
@@ -25,11 +28,12 @@ const FILTROS_V3 = {
   com_conta: (c: QuizV3) => c.conta === "sim",
   sem_conta: (c: QuizV3) => c.pago && c.conta !== "sim",
 };
+type FiltroV3 = keyof typeof FILTROS_V3;
 const CONTA_V3 = {
-  sim:       { rotulo: "👤 com conta",        cor: "bg-green-50 text-green-800" },
-  sem_senha: { rotulo: "conta sem senha",     cor: "bg-yellow-50 text-yellow-800" },
-  nao:       { rotulo: "✕ sem conta no app",  cor: "bg-red-50 text-red-700" },
-};
+  sim:       { rotulo: "com conta",       tom: "ok" },
+  sem_senha: { rotulo: "conta sem senha", tom: "sol" },
+  nao:       { rotulo: "sem conta no app", tom: "ruim" },
+} as const;
 /* um produto pedido pelo app: a canção (paga ou do Premium, é uma categoria só), o vídeo, o outro ritmo, o livro */
 type Produto = { pedidos: number; pagos: number; receita: number; premium: number; entregues: number; pendentes: number };
 export type DadosApp = {
@@ -42,23 +46,27 @@ export type DadosApp = {
   };
   clientes: ClienteApp[]; movimento: LinhaApp[]; quiz_v3: QuizV3[]; sem_registro: boolean; mais_clientes: boolean;
 };
+export type AbaApp = "resumo" | "quiz" | "clientes" | "movimento";
 
 export const usd = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD" });
 export const quando = (d: string) => new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 export const dia = (d: string) => new Date(d).toLocaleDateString("pt-BR");
+const hora = (d: string) => new Date(d).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const diaMes = (d: string) => new Date(d).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+const pct = (parte: number, todo: number) => (todo ? `${Math.round((parte / todo) * 100)}%` : "—");
 
-export const TIPO: Record<string, { rotulo: string; cor: string }> = {
-  assinou:         { rotulo: "⭐ Assinou o Premium",   cor: "bg-avocado-100 text-avocado-700" },
-  renovou:         { rotulo: "🔁 Renovou o Premium",   cor: "bg-avocado-100 text-avocado-700" },
-  cancelou:        { rotulo: "✕ Cancelou o Premium",   cor: "bg-red-50 text-red-700" },
+export const TIPO: Record<string, { ic: string; rotulo: string; ruim?: boolean }> = {
+  assinou:         { ic: "⭐", rotulo: "Assinou o Premium" },
+  renovou:         { ic: "🔁", rotulo: "Renovou o Premium" },
+  cancelou:        { ic: "✕", rotulo: "Cancelou o Premium", ruim: true },
   /* paga ou incluída no Premium, é uma canção: a diferença aparece na coluna do valor */
-  cancion_app:     { rotulo: "🎵 Canção",               cor: "bg-blue-50 text-blue-800" },
-  cancion_premium: { rotulo: "🎵 Canção",               cor: "bg-blue-50 text-blue-800" },
-  cancion_quiz:    { rotulo: "🧩 Canção pelo quiz",     cor: "bg-gray-100 text-gray-600" },
-  video:           { rotulo: "🎬 Vídeo com a letra",    cor: "bg-gray-100 text-gray-700" },
-  estilo:          { rotulo: "🎶 Outro ritmo",          cor: "bg-gray-100 text-gray-700" },
-  libro:           { rotulo: "📖 Livro de recuerdos",   cor: "bg-gray-100 text-gray-700" },
-  conta:           { rotulo: "👤 Criou a conta",        cor: "bg-gray-100 text-gray-500" },
+  cancion_app:     { ic: "🎵", rotulo: "Canção" },
+  cancion_premium: { ic: "🎵", rotulo: "Canção" },
+  cancion_quiz:    { ic: "🧩", rotulo: "Canção pelo quiz" },
+  video:           { ic: "🎬", rotulo: "Vídeo com a letra" },
+  estilo:          { ic: "🎶", rotulo: "Outro ritmo" },
+  libro:           { ic: "📖", rotulo: "Livro de recuerdos" },
+  conta:           { ic: "👤", rotulo: "Criou a conta" },
 };
 /* o que saiu de graça por ser do abcPremium: a canção incluída e o extra sem cobrança */
 const doPremium = (l: LinhaApp) => l.tipo === "cancion_premium" || (["video", "estilo", "libro"].includes(l.tipo) && !l.valor);
@@ -71,258 +79,277 @@ const FILTROS: { chave: string; rotulo: string; tipos: string[] }[] = [
   { chave: "libro",    rotulo: "📖 Livros",        tipos: ["libro"] },
   { chave: "contas",   rotulo: "👤 Contas",        tipos: ["conta"] },
 ];
-const PRODUTOS: { chave: "cancion" | "video" | "estilo" | "libro"; titulo: string; detalhe?: string }[] = [
-  { chave: "cancion", titulo: "🎵 Canção", detalhe: "a canção principal, paga ou do Premium" },
-  { chave: "video",   titulo: "🎬 Vídeo com a letra" },
-  { chave: "estilo",  titulo: "🎶 Outro ritmo" },
-  { chave: "libro",   titulo: "📖 Livro de recuerdos" },
+const PRODUTOS: { chave: "cancion" | "video" | "estilo" | "libro"; ic: string; titulo: string }[] = [
+  { chave: "cancion", ic: "🎵", titulo: "Canção" },
+  { chave: "video",   ic: "🎬", titulo: "Vídeo com a letra" },
+  { chave: "estilo",  ic: "🎶", titulo: "Outro ritmo" },
+  { chave: "libro",   ic: "📖", titulo: "Livro de recuerdos" },
 ];
 
-export const COR = {
-  total:   "bg-white border-gray-200 text-gray-800",
-  verde:   "bg-green-50 border-green-200 text-green-800",
-  amarelo: "bg-yellow-50 border-yellow-200 text-yellow-800",
-  erro:    "bg-red-50 border-red-200 text-red-800",
-  azul:    "bg-blue-50 border-blue-200 text-blue-800",
-};
-export function Card({ rotulo, valor, sub, cor = COR.total }: { rotulo: string; valor: string | number; sub?: string; cor?: string }) {
-  return (
-    <div className={`rounded-lg border px-3 py-2 ${cor}`}>
-      <p className="text-[10px] font-medium uppercase tracking-wide opacity-70 leading-tight truncate">{rotulo}</p>
-      <p className="text-xl font-bold tabular-nums leading-tight mt-0.5">{typeof valor === "number" ? valor.toLocaleString("pt-BR") : valor}</p>
-      {sub && <p className="text-[11px] opacity-70 leading-tight mt-0.5 truncate">{sub}</p>}
-    </div>
-  );
-}
-
 export function Selo({ c }: { c: ContaApp }) {
-  if (c.premium === "ativo") return <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-yellow-50 text-yellow-800 whitespace-nowrap">⭐ Premium{c.plano ? ` ${c.plano}` : ""}{c.premium_ate ? ` até ${dia(c.premium_ate)}` : ""}</span>;
-  if (c.premium === "vencido") return <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-red-50 text-red-700 whitespace-nowrap">⚠ Renovação pendente{c.premium_ate ? ` desde ${dia(c.premium_ate)}` : ""}</span>;
-  if (c.premium === "cancelado") return <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 whitespace-nowrap">Premium cancelado</span>;
+  if (c.premium === "ativo") return <Pil tom="sol">⭐ Premium{c.plano ? ` ${c.plano}` : ""}{c.premium_ate ? ` até ${dia(c.premium_ate)}` : ""}</Pil>;
+  if (c.premium === "vencido") return <Pil tom="ruim">⚠ Renovação pendente{c.premium_ate ? ` desde ${dia(c.premium_ate)}` : ""}</Pil>;
+  if (c.premium === "cancelado") return <Pil>Premium cancelado</Pil>;
   return null;
 }
 
-/* Uma linha do movimento. A linha inteira abre o pedido (quando tem); o nome abre a página do cliente. */
+/* Uma linha do movimento. A linha inteira abre o pedido (quando tem); com `comEmail`, o nome
+   abre a página do cliente. Sem ele (na página do cliente), o título é o próprio movimento. */
 export function Linha({ l, comEmail }: { l: LinhaApp; comEmail?: boolean }) {
-  const t = TIPO[l.tipo] ?? { rotulo: l.tipo, cor: "bg-gray-100 text-gray-600" };
+  const t = TIPO[l.tipo] ?? { ic: "•", rotulo: l.tipo };
   return (
-    <div className={`relative flex items-center gap-3 px-4 py-2.5 ${l.pedido_id ? "hover:bg-gray-50" : ""}`}>
-      {l.pedido_id && <Link href={`/dashboard/es/pedido/${l.pedido_id}`} aria-label="Abrir o pedido" className="absolute inset-0" />}
-      <span className="w-[104px] shrink-0 text-xs text-gray-400 tabular-nums whitespace-nowrap">{quando(l.quando).replace(",", "")}</span>
-      <div className="flex-1 min-w-0">
-        <p className="text-sm text-gray-800 truncate">
-          <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded mr-2 ${t.cor}`}>{t.rotulo}</span>
-          {comEmail && <Link href={paginaDoCliente(l.email)} title={l.email} className="relative z-10 hover:underline">{l.nome || l.email}</Link>}
-        </p>
-        {l.detalhe && <p className="text-xs text-gray-400 truncate mt-0.5">{l.detalhe}</p>}
-      </div>
-      {doPremium(l)
-        ? <span className="shrink-0 text-[11px] font-medium px-1.5 py-0.5 rounded bg-yellow-50 text-yellow-800 whitespace-nowrap">⭐ Premium</span>
-        : <span className={`shrink-0 text-sm tabular-nums ${l.valor ? "font-semibold text-gray-800" : "text-gray-300"}`}>{l.valor ? usd(l.valor) : "—"}</span>}
-      <span className="w-4 shrink-0 text-gray-300">{l.pedido_id ? "›" : ""}</span>
+    <div className="linha">
+      {l.pedido_id && <Link href={`/dashboard/es/pedido/${l.pedido_id}`} aria-label="Abrir o pedido" className="cobre" />}
+      <span className={`ic${t.ruim ? " ruim" : ""}`}>{t.ic}</span>
+      <span className="tx">
+        {comEmail
+          ? <b><Link href={paginaDoCliente(l.email)} title={l.email} className="sobe">{l.nome || l.email}</Link></b>
+          : <b>{t.rotulo}</b>}
+        <span>{[comEmail && t.rotulo, l.detalhe].filter(Boolean).join(" · ") || (comEmail ? "" : quando(l.quando))}</span>
+      </span>
+      <span className="dir">
+        {doPremium(l) ? <Pil tom="sol">⭐ Premium</Pil> : <b className={`num${l.valor ? "" : " nada"}`}>{l.valor ? usd(l.valor) : "—"}</b>}
+        <span style={{ display: "block" }}>{comEmail ? hora(l.quando) : diaMes(l.quando)}</span>
+      </span>
     </div>
   );
 }
 
-export default function PainelApp({ dados, abaInicial = "clientes" }: { dados: DadosApp; abaInicial?: "clientes" | "movimento" }) {
+/* `dados` = o total (o Resumo e os Clientes); `lista` = o mesmo pedido à API, só do período escolhido
+   nas datas (o Quiz V3 e o Movimento). Sem datas, os dois são a mesma coisa.
+   `datas` é o filtro de datas já montado pela página; `limparDatas` zera esse filtro. */
+export default function PainelApp({ dados, lista, aba, datas, limparDatas }: {
+  dados: DadosApp; lista: DadosApp; aba: AbaApp; datas: React.ReactNode; limparDatas: () => void;
+}) {
+  const router = useRouter();
   const n = dados.numeros;
-  const [aba, setAba] = useState<"clientes" | "movimento" | "v3">(abaInicial);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState("tudo");
-  const [filtroV3, setFiltroV3] = useState<keyof typeof FILTROS_V3>("todas");
-  const quizV3 = dados.quiz_v3.filter(FILTROS_V3[filtroV3]);
-  const verV3 = (f: keyof typeof FILTROS_V3) => { setFiltroV3(f); setAba("v3"); };
-  /* os cinco números do quiz V3: os cards do topo e os filtros da aba */
-  const CARDS_V3: { chave: keyof typeof FILTROS_V3; rotulo: string; valor: number; sub?: string; cor: string }[] = [
-    { chave: "todas",     rotulo: "Completaram o quiz", valor: n.v3.quiz,                      sub: "pediram a canção",         cor: COR.total },
-    { chave: "pendentes", rotulo: "Não compraram",      valor: n.v3.pendentes,                 sub: "pendentes",                cor: n.v3.pendentes ? COR.amarelo : COR.total },
-    { chave: "compras",   rotulo: "Compras",            valor: n.v3.compras,                   sub: usd(n.v3.receita),          cor: COR.azul },
-    { chave: "com_conta", rotulo: "Com conta no app",   valor: n.v3.compras - n.v3.sem_conta,                                   cor: COR.verde },
-    { chave: "sem_conta", rotulo: "Sem conta criada",   valor: n.v3.sem_conta,                 sub: "pagou e não entrou no app", cor: n.v3.sem_conta ? COR.erro : COR.total },
-  ];
-  const clientes = dados.clientes.filter((c) => (c.email + " " + (c.nome ?? "")).toLowerCase().includes(busca.trim().toLowerCase()));
-  const tipos = FILTROS.find((f) => f.chave === filtro)?.tipos ?? [];
-  const movimento = dados.movimento.filter((l) => !tipos.length || tipos.includes(l.tipo));
-  const caixa = "bg-white rounded-xl border border-gray-200";
-  const titulo = "text-xs font-semibold text-gray-500 uppercase tracking-wide";
+  const [filtroV3, setFiltroV3] = useState<FiltroV3>("todas");
 
-  return (
-    <div className="space-y-4">
+  /* um número do Resumo abre a lista certa, sem data, para bater com o total */
+  const ir = (a: AbaApp) => router.push(a === "resumo" ? "/dashboard/app" : `/dashboard/app?aba=${a}`);
+  const verV3 = (f: FiltroV3) => { limparDatas(); setFiltroV3(f); ir("quiz"); };
+  const verMovimento = (f: string) => { limparDatas(); setFiltro(f); ir("movimento"); };
+
+  const avisos = (
+    <>
       {dados.sem_registro && (
-        <div className="rounded-xl border p-4 bg-yellow-50 border-yellow-200 text-sm text-yellow-900">
+        <div className="aviso solto">
           ⚠ O registro do app ainda não existe no banco: rode o SQL <span className="font-mono text-xs">prisma/sql/2026-12-02-app-registro.sql</span>. Até lá, assinaturas e extras não aparecem aqui.
         </div>
       )}
-      {n.premium_vencidos > 0 && (
-        <div className="rounded-xl border p-4 bg-yellow-50 border-yellow-200 text-sm text-yellow-900">
-          ⚠ {n.premium_vencidos} assinante(s) com a renovação pendente: o mês pago acabou e o pagamento do mês novo ainda não foi confirmado (em geral, cartão recusado — a Stripe segue tentando). Até passar, a pessoa fica sem o Premium no app.
-        </div>
-      )}
+    </>
+  );
 
-      {/* Quiz V3, a primeira seção: quem completou o quiz (comprou ou não) e, de quem comprou, quem criou a conta.
-          Quem pagou e não criou a conta não aparece nos clientes. Cada card abre a aba já filtrada. */}
-      <div className={`${caixa} p-4`}>
-        <p className="text-sm font-semibold text-gray-700 mb-2 flex items-baseline gap-2">
-          <span>🧩 Quiz V3 <span className="text-xs font-normal text-gray-400">no período · quem completou o quiz, comprou ou não</span></span>
-          <button type="button" onClick={() => verV3("todas")} className="ml-auto text-xs font-normal text-gray-400 hover:text-gray-700">ver todos ›</button>
-        </p>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          {CARDS_V3.map((c) => (
-            <button key={c.chave} type="button" onClick={() => verV3(c.chave)} className="text-left">
-              <Card rotulo={c.rotulo} valor={c.valor} sub={c.sub} cor={c.cor} />
-            </button>
-          ))}
-        </div>
-      </div>
+  /* ---------- Resumo ---------- */
+  if (aba === "resumo") {
+    const pagosNoApp = PRODUTOS.reduce((t, x) => t + n.produtos[x.chave].pagos, 0);
+    const assinaturas = n.assinaram + n.renovaram;
+    const comConta = n.v3.compras - n.v3.sem_conta;
+    return (
+      <>
+        <Titulo sobre="abcMusic · App">Resumo</Titulo>
+        {avisos}
+        {/* o mês pago acabou e o pagamento do mês novo ainda não foi confirmado (em geral, cartão recusado —
+            a Stripe segue tentando). Até passar, a pessoa fica sem o Premium no app. */}
+        {n.premium_vencidos > 0 && (
+          <button type="button" className="aviso" onClick={() => ir("clientes")}>
+            ⚠️ {n.premium_vencidos} assinante(s) com a renovação pendente<u>ver ›</u>
+          </button>
+        )}
+        <Caixa rotulo="VENDAS" valor={num(n.v3.compras + assinaturas + pagosNoApp)} nota={`receita ${usd(n.v3.receita + n.receita_total)}`} itens={[
+          { rotulo: "Quiz V3",      valor: num(n.v3.compras), onClick: () => verV3("compras") },
+          { rotulo: "Assinatura",   valor: num(assinaturas),  onClick: () => verMovimento("premium") },
+          { rotulo: "Pagos no app", valor: num(pagosNoApp),   onClick: () => verMovimento("tudo") },
+        ]} />
 
-      {/* abcPremium */}
-      <div className={`${caixa} p-4 space-y-4`}>
-        <div>
-          <p className="text-sm font-semibold text-gray-700 mb-2">⭐ abcPremium <span className="text-xs font-normal text-gray-400">assinantes agora · o resto é do período</span></p>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            <Card rotulo="Assinantes ativos" valor={n.premium_ativos} cor={COR.amarelo} />
-            <Card rotulo="Novos" valor={n.assinaram} cor={COR.verde} />
-            <Card rotulo="Renovações" valor={n.renovaram} cor={COR.verde} />
-            <Card rotulo="Cancelados" valor={n.cancelaram} cor={n.cancelaram ? COR.erro : COR.total} />
-            <Card rotulo="Receita da assinatura" valor={usd(n.receita_assinatura)} />
-          </div>
-        </div>
-        <div>
-          <p className="text-sm font-semibold text-gray-700 mb-2">Assinantes ativos por plano</p>
-          <div className="grid grid-cols-3 lg:grid-cols-5 gap-3">
-            <Card rotulo="Semanais" valor={n.planos.semanal} cor={COR.amarelo} />
-            <Card rotulo="Mensais" valor={n.planos.mensal} cor={COR.amarelo} />
-            <Card rotulo="Trimestrais" valor={n.planos.trimestral} cor={COR.amarelo} />
-          </div>
-        </div>
-      </div>
-
-      {/* Pedidos pelo app — uma linha de cards por produto, como as Entregas do painel ES */}
-      <div className={`${caixa} p-4 space-y-4`}>
-        <p className={titulo}>Pedidos pelo app <span className="font-normal normal-case tracking-normal text-gray-400">no período</span></p>
-        {PRODUTOS.map((x) => {
-          const p = n.produtos[x.chave];
-          return (
-            <div key={x.chave}>
-              <p className="text-sm font-semibold text-gray-700 mb-2 flex items-baseline gap-2">
-                <span>{x.titulo} {x.detalhe && <span className="text-xs font-normal text-gray-400">{x.detalhe}</span>}</span>
-                <button type="button" onClick={() => { setFiltro(x.chave); setAba("movimento"); }} className="ml-auto text-xs font-normal text-gray-400 hover:text-gray-700">ver os pedidos ›</button>
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                <Card rotulo="Pedidos" valor={p.pedidos} />
-                <Card rotulo="Pagos" valor={p.pagos} sub={usd(p.receita)} cor={COR.azul} />
-                <Card rotulo="⭐ Do Premium" valor={p.premium} sub="sem cobrança" />
-                <Card rotulo="Entregues" valor={p.entregues} cor={COR.verde} />
-                <Card rotulo="Pendentes" valor={p.pendentes} cor={p.pendentes ? COR.amarelo : COR.total} />
+        <div className="colunas">
+          <div>
+            {/* Quiz V3: quem completou o quiz (comprou ou não) e, de quem comprou, quem criou a conta.
+                Quem pagou e não criou a conta não aparece nos clientes. Cada número abre a aba já filtrada. */}
+            <div className="sec">
+              <h2>Quiz V3 <span>quem completou o quiz</span><button type="button" onClick={() => verV3("todas")}>ver todos ›</button></h2>
+              <div className="grupo">
+                <BarraDupla titulo="Completaram o quiz" total={n.v3.quiz} verTotal={() => verV3("todas")}
+                  a={{ cor: "c-comprou", rotulo: "Compraram", valor: n.v3.compras, sub: `${pct(n.v3.compras, n.v3.quiz)} · ${usd(n.v3.receita)}`, onClick: () => verV3("compras") }}
+                  b={{ cor: "c-nao", rotulo: "Não compraram", valor: n.v3.pendentes, sub: pct(n.v3.pendentes, n.v3.quiz), onClick: () => verV3("pendentes") }} />
+                <BarraDupla titulo={`Dos ${num(n.v3.compras)} que compraram`}
+                  a={{ cor: "c-conta", rotulo: "Com conta no app", valor: comConta, sub: pct(comConta, n.v3.compras), onClick: () => verV3("com_conta") }}
+                  b={{ cor: "c-sem", rotulo: "Sem conta criada", valor: n.v3.sem_conta, sub: "pagou e não entrou", ruim: true, onClick: () => verV3("sem_conta") }} />
               </div>
             </div>
-          );
-        })}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-1">
-          <Card rotulo="Contas no app" valor={n.contas} sub={`${n.com_senha} com senha criada`} />
-          <Card rotulo="Receita do app no período" valor={usd(n.receita_total)} sub="assinatura + pedidos" cor={COR.verde} />
-        </div>
-      </div>
 
-      {/* Clientes | Movimento | Quiz V3 */}
-      <div className={`${caixa} overflow-hidden`}>
-        <div className="flex flex-wrap items-center gap-2 px-4 pt-4 pb-3 border-b border-gray-100">
-          {([["clientes", `Clientes (${n.contas})`], ["movimento", `Movimento (${dados.movimento.length})`], ["v3", `Quiz V3 (${n.v3.quiz})`]] as const).map(([k, r]) => (
-            <button key={k} type="button" onClick={() => setAba(k)}
-              className={`text-sm px-3 py-1.5 rounded-lg border transition-colors ${aba === k ? "bg-avocado-600 border-avocado-600 text-white font-medium" : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"}`}>
-              {r}
-            </button>
+            <div className="sec">
+              <h2>abcPremium</h2>
+              <div className="grupo premium">
+                <div className="linha1">
+                  <b className="num">{num(n.premium_ativos)}</b>
+                  <p>assinantes ativos<span>{n.planos.mensal} mensal · {n.planos.trimestral} trimestral · {n.planos.semanal} semanal</span></p>
+                </div>
+                <div className="trio">
+                  <div><span>Novos</span><b className="num">{num(n.assinaram)}</b></div>
+                  <div><span>Renovações</span><b className="num">{num(n.renovaram)}</b></div>
+                  <div className={n.cancelaram ? "ruim" : ""}><span>Cancelados</span><b className="num">{num(n.cancelaram)}</b></div>
+                </div>
+                <p className="nota" style={{ padding: "10px 0 0" }}>receita da assinatura {usd(n.receita_assinatura)}</p>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            {/* Pedidos pelo app — uma linha por produto; o número é a quantidade de pedidos */}
+            <div className="sec">
+              <h2>Pedidos pelo app</h2>
+              <div className="grupo">
+                {PRODUTOS.map((x) => {
+                  const p = n.produtos[x.chave];
+                  return (
+                    <button key={x.chave} type="button" className="linha" onClick={() => verMovimento(x.chave)}>
+                      <span className="ic">{x.ic}</span>
+                      <span className="tx">
+                        <b>{x.titulo}</b>
+                        <span>{num(p.premium)} do Premium · {num(p.pagos)} pago(s) · {usd(p.receita)}</span>
+                      </span>
+                      <span className="dir">
+                        <b className={`num${p.pedidos ? "" : " nada"}`}>{num(p.pedidos)}</b>
+                        {p.pendentes > 0 ? <Pil tom="sol">{num(p.pendentes)} pendente(s)</Pil> : p.pedidos > 0 ? <Pil tom="ok">entregue</Pil> : null}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="sec">
+              <h2>Contas</h2>
+              <div className="grupo">
+                <button type="button" className="linha" onClick={() => ir("clientes")}>
+                  <span className="ic">👤</span>
+                  <span className="tx"><b>Contas no app</b><span>{num(n.com_senha)} com senha criada · {num(n.contas - n.com_senha)} sem senha</span></span>
+                  <span className="dir"><b className="num">{num(n.contas)}</b></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  /* ---------- Quiz V3 ---------- */
+  if (aba === "quiz") {
+    const v3 = lista.numeros.v3;
+    const quizV3 = lista.quiz_v3.filter(FILTROS_V3[filtroV3]);
+    const chips: [FiltroV3, string, number][] = [
+      ["todas", "Todos", v3.quiz], ["pendentes", "Não compraram", v3.pendentes], ["compras", "Compras", v3.compras],
+      ["com_conta", "Com conta", v3.compras - v3.sem_conta], ["sem_conta", "Sem conta", v3.sem_conta],
+    ];
+    return (
+      <>
+        <Titulo sobre="abcMusic · App">Quiz V3</Titulo>
+        <div className="rolar">
+          {chips.map(([k, rotulo, valor]) => (
+            <button key={k} type="button" className={`chip${filtroV3 === k ? " sel" : ""}`} onClick={() => setFiltroV3(k)}>{rotulo}<b>{num(valor)}</b></button>
           ))}
         </div>
-
-        {aba === "clientes" && (
-          <div>
-            <div className="px-4 py-3 border-b border-gray-100">
-              <input type="text" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pelo nome ou e-mail"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-avocado-500" />
-            </div>
-            {clientes.length === 0 && <p className="text-center text-gray-500 text-sm py-8">Nenhuma conta encontrada.</p>}
-            <div className="divide-y divide-gray-100">
-              {clientes.map((c) => {
-                const extras = [c.extras.video && `🎬 ${c.extras.video}`, c.extras.estilo && `🎶 ${c.extras.estilo}`, c.extras.libro && `📖 ${c.extras.libro}`].filter(Boolean).join("  ");
-                return (
-                  <Link key={c.email} href={paginaDoCliente(c.email)} className="px-4 py-3 hover:bg-gray-50 flex items-center gap-3">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-gray-900 truncate">{c.nome || c.email} <Selo c={c} /></p>
-                      <p className="text-xs text-gray-500 mt-0.5 truncate">
-                        {c.nome && <span>{c.email} · </span>}conta desde {dia(c.criado_em)}{!c.senha && " · ainda sem senha"}
-                        {" · "}{c.cancoes} canção(ões){c.cancoes_mes != null && ` · ${c.cancoes_mes} de 15 no mês`}
-                        {extras && <span> · {extras}</span>}
-                      </p>
-                    </div>
-                    <span className={`shrink-0 text-sm tabular-nums ${c.gasto ? "font-semibold text-gray-800" : "text-gray-300"}`}>{c.gasto ? usd(c.gasto) : "—"}</span>
-                    <span className="w-4 shrink-0 text-gray-300">›</span>
-                  </Link>
-                );
-              })}
-            </div>
-            {dados.mais_clientes && <p className="px-4 py-3 text-xs text-gray-400 border-t border-gray-100">Mostrando as {dados.clientes.length} contas mais recentes.</p>}
-          </div>
-        )}
-
-        {aba === "movimento" && (
-          <div>
-            <div className="flex flex-wrap gap-2 px-4 py-3 border-b border-gray-100">
-              {FILTROS.map((f) => (
-                <button key={f.chave} type="button" onClick={() => setFiltro(f.chave)}
-                  className={`text-sm px-2.5 py-1 rounded-full border transition-colors ${filtro === f.chave ? "bg-gray-800 border-gray-800 text-white" : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"}`}>
-                  {f.rotulo}
-                </button>
-              ))}
-            </div>
-            {movimento.length === 0
-              ? <p className="text-center text-gray-500 text-sm py-8">Nada no período.</p>
-              : <div className="divide-y divide-gray-100">{movimento.map((l, i) => <Linha key={i} l={l} comEmail />)}</div>}
-          </div>
-        )}
-
+        {datas}
+        <p className="conta">
+          {quizV3.length ? `${num(quizV3.length)} pessoa(s)` : "Ninguém com esse filtro."}
+          {v3.quiz > lista.quiz_v3.length && ` · mostrando os ${lista.quiz_v3.length} mais recentes`}
+        </p>
         {/* a linha inteira abre o pedido; o nome abre a página do cliente, quando ele tem conta */}
-        {aba === "v3" && (
-          <div>
-            <div className="flex flex-wrap gap-2 px-4 py-3 border-b border-gray-100">
-              {CARDS_V3.map((c) => (
-                <button key={c.chave} type="button" onClick={() => setFiltroV3(c.chave)}
-                  className={`text-sm px-2.5 py-1 rounded-full border transition-colors ${filtroV3 === c.chave ? "bg-gray-800 border-gray-800 text-white" : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"}`}>
-                  {c.chave === "todas" ? "Todos" : c.rotulo} ({c.valor})
-                </button>
-              ))}
-            </div>
-            {quizV3.length === 0 && <p className="text-center text-gray-500 text-sm py-8">Ninguém no período.</p>}
-            <div className="divide-y divide-gray-100">
-              {quizV3.map((c) => {
-                const selo = "text-[11px] font-medium px-1.5 py-0.5 rounded ml-2";
-                return (
-                  <div key={c.pedido_id} className="relative flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50">
-                    <Link href={`/dashboard/es/pedido/${c.pedido_id}`} aria-label="Abrir o pedido" className="absolute inset-0" />
-                    <span className="w-[104px] shrink-0 text-xs text-gray-400 tabular-nums whitespace-nowrap">{quando(c.quando).replace(",", "")}</span>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm text-gray-800 truncate">
-                        {c.conta === "sim" || c.conta === "sem_senha"
-                          ? <Link href={paginaDoCliente(c.email)} className="relative z-10 font-semibold hover:underline">{c.nome || c.email}</Link>
-                          : <span className="font-semibold">{c.nome || c.email}</span>}
-                        {c.conta
-                          ? <span className={`${selo} ${CONTA_V3[c.conta].cor}`}>{CONTA_V3[c.conta].rotulo}</span>
-                          : <span className={`${selo} bg-gray-100 text-gray-600`}>não comprou</span>}
-                        {!c.pago && !c.musica && <span className={`${selo} bg-yellow-50 text-yellow-800`}>a canção não ficou pronta</span>}
-                        {c.pago && !c.entregue && <span className={`${selo} bg-yellow-50 text-yellow-800`}>música não entregue</span>}
-                      </p>
-                      <p className="text-xs text-gray-400 truncate mt-0.5">{c.nome && `${c.email} · `}{c.detalhe}</p>
-                    </div>
-                    <span className={`shrink-0 text-sm tabular-nums ${c.pago ? "font-semibold text-gray-800" : "text-gray-300"}`}>{c.pago ? usd(c.valor) : "—"}</span>
-                    <span className="w-4 shrink-0 text-gray-300">›</span>
-                  </div>
-                );
-              })}
-            </div>
-            {n.v3.quiz > dados.quiz_v3.length && <p className="px-4 py-3 text-xs text-gray-400 border-t border-gray-100">Mostrando os {dados.quiz_v3.length} mais recentes.</p>}
+        {quizV3.length > 0 && (
+          <div className="grupo">
+            {quizV3.map((c) => (
+              <div key={c.pedido_id} className="linha">
+                <Link href={`/dashboard/es/pedido/${c.pedido_id}`} aria-label="Abrir o pedido" className="cobre" />
+                <span className={`mono${c.nome ? "" : " vazio"}`}>{c.nome ? c.nome.trim().charAt(0).toUpperCase() : "@"}</span>
+                <span className="tx">
+                  <b>
+                    {c.conta === "sim" || c.conta === "sem_senha"
+                      ? <Link href={paginaDoCliente(c.email)} className="sobe">{c.nome || c.email}</Link>
+                      : c.nome || c.email}
+                  </b>
+                  <span>{c.nome && `${c.email} · `}{c.detalhe}</span>
+                  <span className="pils">
+                    {c.conta ? <Pil tom={CONTA_V3[c.conta].tom}>{CONTA_V3[c.conta].rotulo}</Pil> : <Pil>não comprou</Pil>}
+                    {!c.pago && !c.musica && <Pil tom="sol">a canção não ficou pronta</Pil>}
+                    {c.pago && !c.entregue && <Pil tom="sol">música não entregue</Pil>}
+                  </span>
+                </span>
+                <span className="dir">
+                  <b className={`num${c.pago ? "" : " nada"}`}>{c.pago ? usd(c.valor) : "—"}</b>
+                  <span>{quando(c.quando).replace(",", "").slice(0, 5)} {hora(c.quando)}</span>
+                </span>
+              </div>
+            ))}
           </div>
         )}
+      </>
+    );
+  }
+
+  /* ---------- Clientes ---------- */
+  if (aba === "clientes") {
+    const clientes = dados.clientes.filter((c) => (c.email + " " + (c.nome ?? "")).toLowerCase().includes(busca.trim().toLowerCase()));
+    return (
+      <>
+        <Titulo sobre="contas no app">Clientes</Titulo>
+        {avisos}
+        <input type="text" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pelo nome ou e-mail" className="busca" style={{ marginBottom: 14 }} />
+        {clientes.length === 0 && <p className="conta">Nenhuma conta encontrada.</p>}
+        {clientes.length > 0 && (
+          <div className="grupo">
+            {clientes.map((c) => {
+              const extras = [c.extras.video && `🎬 ${c.extras.video}`, c.extras.estilo && `🎶 ${c.extras.estilo}`, c.extras.libro && `📖 ${c.extras.libro}`].filter(Boolean).join("  ");
+              return (
+                <Link key={c.email} href={paginaDoCliente(c.email)} className="linha">
+                  <span className={`mono${c.nome ? "" : " vazio"}`}>{c.nome ? c.nome.trim().charAt(0).toUpperCase() : "@"}</span>
+                  <span className="tx">
+                    <b>{c.nome || c.email}</b>
+                    <span>
+                      {c.cancoes} canção(ões){c.cancoes_mes != null && ` · ${c.cancoes_mes} de 15 no mês`}
+                      {extras && ` · ${extras}`} · desde {dia(c.criado_em)}
+                    </span>
+                    {(c.premium || !c.senha) && <span className="pils"><Selo c={c} />{!c.senha && <Pil>ainda sem senha</Pil>}</span>}
+                  </span>
+                  <span className="dir"><b className={`num${c.gasto ? "" : " nada"}`}>{c.gasto ? usd(c.gasto) : "—"}</b></span>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+        {dados.mais_clientes && <p className="conta">Mostrando as {dados.clientes.length} contas mais recentes.</p>}
+      </>
+    );
+  }
+
+  /* ---------- Movimento ---------- */
+  const tipos = FILTROS.find((f) => f.chave === filtro)?.tipos ?? [];
+  const movimento = lista.movimento.filter((l) => !tipos.length || tipos.includes(l.tipo));
+  const hoje = dia(new Date().toISOString()), ontem = dia(new Date(Date.now() - 86400000).toISOString());
+  const dias: { rotulo: string; linhas: LinhaApp[] }[] = [];
+  for (const l of movimento) {
+    const d = dia(l.quando), rotulo = d === hoje ? "Hoje" : d === ontem ? "Ontem" : d;
+    if (dias[dias.length - 1]?.rotulo === rotulo) dias[dias.length - 1].linhas.push(l); else dias.push({ rotulo, linhas: [l] });
+  }
+  return (
+    <>
+      <Titulo sobre="abcMusic · App">Movimento</Titulo>
+      <div className="rolar">
+        {FILTROS.map((f) => (
+          <button key={f.chave} type="button" className={`chip${filtro === f.chave ? " sel" : ""}`} onClick={() => setFiltro(f.chave)}>{f.rotulo}</button>
+        ))}
       </div>
-    </div>
+      {datas}
+      {movimento.length === 0 && <p className="conta">Nada com esse filtro.</p>}
+      {dias.map((d) => (
+        <div key={d.rotulo}>
+          <div className="dia">{d.rotulo}</div>
+          <div className="grupo">{d.linhas.map((l, i) => <Linha key={i} l={l} comEmail />)}</div>
+        </div>
+      ))}
+    </>
   );
 }

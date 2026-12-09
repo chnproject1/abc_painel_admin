@@ -1,3 +1,193 @@
+@import url("https://fonts.googleapis.com/css2?family=Gabarito:wght@500;600;700;800&display=swap");
 @tailwind base;
 @tailwind components;
+
+/* ===== Painel admin (tudo dentro de .painel, posto pelo app/dashboard/layout.tsx) =====
+   A identidade do app dos clientes (abc-app): paleta do abacate, Gabarito nos titulos,
+   listas agrupadas, chips e abas em capsula. As classes do Tailwind continuam valendo
+   por cima (este bloco vem antes do @tailwind utilities). */
+.painel {
+  --fonte-titulo: "Gabarito", ui-rounded, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --creme: #FBFEE0; --creme-2: #F2F5CF; --branco: #FFFFFF; --verde: #0F4122; --salvia: #8CB879; --salvia-2: #DDEBC9;
+  --terracota: #B34C36; --manteiga: #F8E06C; --texto: #0F4122; --texto-2: rgba(15,65,34,.68); --texto-3: rgba(15,65,34,.46);
+  --fio: rgba(15,65,34,.1); --sombra-1: 0 1px 2px rgba(15,65,34,.05), 0 8px 24px rgba(15,65,34,.07);
+  --abas-h: 64px; --abas-b: max(12px, env(safe-area-inset-bottom));
+  font: 1rem/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Arial, sans-serif;
+  background: var(--creme); color: var(--texto); min-height: 100dvh; -webkit-font-smoothing: antialiased;
+}
+.painel .num { font-variant-numeric: tabular-nums; }
+.painel .tela { max-width: 520px; margin: 0 auto; padding: 0 16px calc(var(--abas-h) + var(--abas-b) + 36px); }
+.painel .cima { position: sticky; top: 0; z-index: 20; margin: 0 -16px; padding: 10px 16px; background: rgba(251,254,224,.82); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); }
+.painel .seg { display: flex; padding: 4px; border-radius: 99px; background: var(--creme-2); }
+.painel .seg button { flex: 1; min-height: 38px; border-radius: 99px; font-weight: 600; font-size: .9375rem; color: var(--texto-2); transition: background .18s, color .18s; white-space: nowrap; }
+.painel .seg button.on { background: var(--verde); color: var(--creme); }
+.painel .topo { padding: 12px 4px 6px; }
+.painel .topo small { display: block; font-size: .8125rem; font-weight: 600; color: var(--texto-3); letter-spacing: .02em; }
+.painel .t-g { font: 700 2rem/1.06 var(--fonte-titulo); letter-spacing: -.028em; }
+.painel .voltar { display: inline-flex; align-items: center; min-height: 40px; margin: 8px 0 0 -2px; font-weight: 600; color: var(--terracota); }
+.painel .rolar { display: flex; gap: 8px; overflow-x: auto; padding: 12px 4px 4px; margin: 0 -4px; scrollbar-width: none; }
+.painel .rolar::-webkit-scrollbar { display: none; }
+.painel .chip { flex: none; min-height: 40px; padding: 8px 15px; border-radius: 99px; background: var(--salvia-2); color: var(--verde); font-weight: 600; font-size: .9375rem; white-space: nowrap; transition: transform .1s ease-out, background .15s, color .15s; }
+.painel .chip:active { transform: scale(.96); }
+.painel .chip.sel { background: var(--verde); color: var(--creme); }
+.painel .chip.fino { min-height: 34px; padding: 5px 13px; font-size: .8125rem; background: var(--branco); box-shadow: inset 0 0 0 1px var(--fio); }
+.painel .chip.fino.sel { background: var(--verde); box-shadow: none; }
+.painel .chip b { font-weight: 700; opacity: .7; margin-left: 4px; }
+.painel .sec { margin-top: 26px; }
+.painel .sec > h2 { display: flex; align-items: baseline; gap: 8px; font: 700 1.375rem/1.15 var(--fonte-titulo); letter-spacing: -.018em; padding: 0 4px 10px; }
+.painel .sec > h2 span { font: 500 .8125rem/1 -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--texto-3); letter-spacing: 0; }
+.painel .sec > h2 button { margin-left: auto; font: 600 .875rem/1 -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--terracota); letter-spacing: 0; }
+.painel .grupo { background: var(--branco); border-radius: 20px; box-shadow: var(--sombra-1); overflow: hidden; }
+.painel .aviso { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; margin-top: 14px; padding: 12px 14px; border-radius: 16px; background: var(--manteiga); color: var(--verde); font-size: .875rem; font-weight: 600; }
+.painel .aviso u { margin-left: auto; text-decoration: none; color: var(--texto-2); white-space: nowrap; }
+.painel .aviso.bom { background: var(--salvia-2); }
+.painel .caixa { margin-top: 14px; border-radius: 24px; padding: 18px 18px 16px; background: var(--verde); color: var(--creme); box-shadow: var(--sombra-1); }
+.painel .caixa small { font-size: .8125rem; font-weight: 600; color: var(--salvia); letter-spacing: .02em; }
+.painel .caixa strong { display: block; font: 800 2.5rem/1.05 var(--fonte-titulo); letter-spacing: -.03em; margin-top: 2px; }
+.painel .caixa p { font-size: .8125rem; color: var(--salvia); margin-top: 4px; }
+.painel .caixa ul { list-style: none; display: flex; gap: 8px; margin-top: 14px; }
+.painel .caixa li button { display: block; width: 100%; text-align: left; }
+.painel .caixa li button:disabled { cursor: default; }
+.painel .caixa li { flex: 1; min-width: 0; background: rgba(251,254,224,.09); border-radius: 14px; padding: 9px 11px; }
+.painel .caixa li span { display: block; font-size: .6875rem; font-weight: 600; color: var(--salvia); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.painel .caixa li b { font: 700 1.0625rem/1.2 var(--fonte-titulo); }
+.painel .duo { padding: 14px 16px 15px; position: relative; }
+.painel .duo + .duo::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--fio); }
+.painel .duo .tot { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; }
+.painel .duo .tot span { font-weight: 600; font-size: .9375rem; }
+.painel .duo .tot em { font-style: normal; font-size: .75rem; color: var(--texto-3); }
+.painel .duo .tot b { margin-left: auto; font: 700 1.5rem/1 var(--fonte-titulo); }
+.painel .duo .tot i { font-style: normal; color: var(--texto-3); }
+.painel .barra2 { display: flex; gap: 3px; height: 14px; margin-top: 11px; }
+.painel .barra2 > div { border-radius: 99px; min-width: 8px; }
+.painel .legs { display: flex; gap: 12px; margin-top: 11px; }
+.painel .legs button { flex: 1; min-width: 0; text-align: left; }
+.painel .legs.dois button + button { text-align: right; }
+.painel .legs span { display: block; font-size: .8125rem; font-weight: 600; color: var(--texto-2); white-space: nowrap; }
+.painel .legs span i { display: inline-block; width: 9px; height: 9px; border-radius: 99px; margin-right: 6px; }
+.painel .legs b { display: block; font: 700 1.625rem/1.15 var(--fonte-titulo); letter-spacing: -.02em; }
+.painel .legs.tres b { font-size: 1.375rem; }
+.painel .legs b.ruim { color: var(--terracota); }
+.painel .legs b.zero { color: var(--texto-3); }
+.painel .legs em { display: block; font-style: normal; font-size: .75rem; color: var(--texto-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.painel .rodape { display: flex; gap: 6px; margin-top: 10px; }
+.painel .c-comprou { background: var(--verde); }
+.painel .c-nao { background: var(--manteiga); }
+.painel .c-conta { background: var(--salvia); }
+.painel .c-sem { background: var(--terracota); }
+.painel .c-ok { background: var(--salvia); }
+.painel .c-pend { background: var(--manteiga); }
+.painel .c-erro { background: var(--terracota); }
+.painel .premium { padding: 16px; }
+.painel .premium .linha1 { display: flex; align-items: center; gap: 14px; }
+.painel .premium .linha1 b { font: 800 2.75rem/1 var(--fonte-titulo); letter-spacing: -.03em; }
+.painel .premium .linha1 p { font-weight: 600; line-height: 1.25; }
+.painel .premium .linha1 p span { display: block; font-weight: 500; font-size: .8125rem; color: var(--texto-2); }
+.painel .trio { display: flex; gap: 8px; margin-top: 14px; }
+.painel .trio div { flex: 1; background: var(--creme); border-radius: 14px; padding: 9px 11px; }
+.painel .trio span { display: block; font-size: .6875rem; font-weight: 600; color: var(--texto-2); }
+.painel .trio b { font: 700 1.25rem/1.2 var(--fonte-titulo); }
+.painel .trio .ruim b { color: var(--terracota); }
+.painel .linha { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 10px 14px 10px 16px; text-align: left; position: relative; }
+.painel .linha + .linha::before { content: ""; position: absolute; top: 0; right: 0; left: 62px; height: 1px; background: var(--fio); }
+.painel .linha.erro { box-shadow: inset 4px 0 0 var(--terracota); }
+.painel .linha.pend { box-shadow: inset 4px 0 0 var(--manteiga); }
+.painel .linha .ic { flex: none; width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; font-size: 1.05rem; background: var(--salvia-2); }
+.painel .linha .ic.ruim { background: rgba(179,76,54,.13); }
+.painel .linha .ic.sol { background: var(--manteiga); }
+.painel .linha .mono { flex: none; width: 34px; height: 34px; border-radius: 99px; display: grid; place-items: center; font: 700 .9375rem/1 var(--fonte-titulo); background: var(--verde); color: var(--manteiga); }
+.painel .linha .mono.vazio { background: var(--creme-2); color: var(--texto-3); }
+.painel .linha .tx { flex: 1; min-width: 0; }
+.painel .linha .tx > b { display: block; font-weight: 600; font-size: .9375rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.painel .linha .tx > span { display: block; color: var(--texto-2); font-size: .8125rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.painel .linha .dir { flex: none; text-align: right; }
+.painel .linha .dir b { display: block; font: 700 1rem/1.2 var(--fonte-titulo); }
+.painel .linha .dir b.nada { color: var(--texto-3); font-weight: 500; }
+.painel .linha .dir span { font-size: .75rem; color: var(--texto-3); }
+.painel .linha .seta { flex: none; color: var(--texto-3); }
+.painel .linha.total { background: var(--creme-2); }
+.painel .pil { display: inline-block; font-size: .6875rem; font-weight: 700; letter-spacing: .02em; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
+.painel .pils, .painel .linha .tx > .pils { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; white-space: normal; overflow: visible; }
+.painel .pil.sol { background: var(--manteiga); color: var(--verde); }
+.painel .pil.ok { background: var(--salvia-2); color: var(--verde); }
+.painel .pil.ruim { background: rgba(179,76,54,.13); color: var(--terracota); }
+.painel .pil.cinza { background: var(--creme-2); color: var(--texto-2); }
+.painel .pil.forte { background: var(--verde); color: var(--manteiga); }
+.painel .busca { width: 100%; min-height: 46px; margin: 14px 0 0; padding: 10px 16px; border: 0; border-radius: 14px; background: var(--branco); box-shadow: var(--sombra-1); outline: none; }
+.painel .busca::placeholder { color: var(--texto-3); }
+.painel .dia { font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--texto-3); padding: 18px 4px 8px; }
+.painel .conta { font-size: .8125rem; color: var(--texto-3); padding: 14px 4px 8px; }
+.painel .kv { display: flex; align-items: baseline; gap: 12px; padding: 12px 16px; position: relative; }
+.painel .kv + .kv::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--fio); }
+.painel .kv span { flex: none; font-size: .875rem; color: var(--texto-2); }
+.painel .kv b { margin-left: auto; min-width: 0; text-align: right; font-weight: 600; font-size: .9375rem; overflow-wrap: anywhere; }
+.painel .kv b.ok { color: #2f7d3a; }
+.painel .kv b.pend { color: #9a7b00; }
+.painel .kv b.erro { color: var(--terracota); }
+.painel .kv b.nada { color: var(--texto-3); font-weight: 500; }
+.painel .ofertas { display: flex; gap: 10px; overflow-x: auto; padding: 2px 4px 6px; margin: 0 -4px; scrollbar-width: none; }
+.painel .oferta { flex: none; width: 138px; border-radius: 16px; padding: 12px; background: var(--branco); box-shadow: var(--sombra-1); }
+.painel .oferta.sim { background: var(--salvia-2); box-shadow: none; }
+.painel .oferta.nao { opacity: .6; }
+.painel .oferta small { display: block; font-size: .75rem; font-weight: 600; color: var(--texto-2); }
+.painel .oferta b { display: block; font: 700 1.0625rem/1.25 var(--fonte-titulo); margin-top: 3px; }
+.painel .oferta em { display: block; font-style: normal; font-size: .75rem; color: var(--texto-3); }
+.painel .links { display: flex; flex-wrap: wrap; gap: 8px; }
+.painel .btn { display: flex; justify-content: center; align-items: center; width: 100%; min-height: 50px; padding: 10px 18px; border-radius: 16px; background: var(--verde); color: var(--creme); font-weight: 600; margin-top: 10px; }
+.painel .btn.tinto { background: var(--salvia-2); color: var(--verde); }
+.painel .btn.liso { background: none; color: var(--terracota); }
+.painel .abas { position: fixed; z-index: 30; left: 50%; bottom: var(--abas-b); width: min(calc(100% - 28px), 440px); height: var(--abas-h); transform: translateX(-50%); padding: 6px; border-radius: 32px; display: flex;
+  background: rgba(255,255,255,.72); -webkit-backdrop-filter: saturate(180%) blur(22px); backdrop-filter: saturate(180%) blur(22px); box-shadow: 0 0 0 1px rgba(15,65,34,.06), 0 12px 32px rgba(15,65,34,.16); }
+.painel .aba { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 26px; color: var(--texto-3); font-size: .6875rem; font-weight: 600; }
+.painel .aba svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.painel .aba.on { color: var(--verde); background: var(--salvia-2); }
+.painel .nota { font-size: .8125rem; line-height: 1.45; color: var(--texto-2); padding: 12px 4px 0; }
+.painel .quad { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.painel .quad div { background: var(--branco); border-radius: 16px; padding: 11px 13px; box-shadow: var(--sombra-1); }
+.painel .quad span { display: block; font-size: .75rem; font-weight: 600; color: var(--texto-2); }
+.painel .quad b { font: 700 1.375rem/1.2 var(--fonte-titulo); }
+.painel .cartao { padding: 14px 16px; }
+.painel .cartao + .cartao { border-top: 1px solid var(--fio); }
+.painel .cartao.amar { background: rgba(248,224,108,.22); }
+.painel .cartao.verm { background: rgba(179,76,54,.07); }
+.painel .cartao .cab { display: flex; align-items: baseline; gap: 8px; }
+.painel .cartao .cab button { font-weight: 600; text-align: left; }
+.painel .cartao .cab span { margin-left: auto; font-size: .75rem; color: var(--texto-3); white-space: nowrap; }
+.painel .campo { width: 100%; min-height: 44px; margin-top: 8px; padding: 9px 13px; border: 0; border-radius: 12px; background: var(--branco); box-shadow: inset 0 0 0 1px var(--fio); outline: none; }
+.painel .cartao .pe { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.painel .cartao .acao { margin-left: auto; min-height: 38px; padding: 6px 14px; border-radius: 99px; background: var(--verde); color: var(--creme); font-weight: 600; font-size: .8125rem; white-space: nowrap; }
+.painel .linha:disabled { cursor: default; }
+.painel .datas .kv { align-items: center; padding: 8px 16px; }
+.painel .datas input { margin-left: auto; min-height: 38px; padding: 4px 10px; border: 0; border-radius: 10px; background: var(--creme); font-size: 1rem; }
+
+/* o que o painel de verdade tem a mais que o esboco */
+.painel .seg a { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 38px; border-radius: 99px; font-weight: 600; font-size: .9375rem; color: var(--texto-2); white-space: nowrap; transition: background .18s, color .18s; }
+.painel .seg a.on { background: var(--verde); color: var(--creme); }
+.painel .buscar { display: flex; gap: 8px; margin-top: 14px; }
+.painel .buscar .busca { flex: 1; min-width: 0; margin: 0; }
+.painel .buscar button { flex: none; min-height: 46px; padding: 8px 16px; border-radius: 14px; background: var(--verde); color: var(--creme); font-weight: 600; }
+.painel .btn:disabled, .painel .buscar button:disabled, .painel .cartao .acao:disabled { opacity: .5; cursor: default; }
+.painel .pag { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; font-size: .875rem; color: var(--texto-2); }
+.painel .pag button { min-height: 40px; padding: 6px 14px; border-radius: 99px; background: var(--salvia-2); color: var(--verde); font-weight: 600; }
+.painel .pag button:disabled { opacity: .4; cursor: default; }
+.painel .linha .cobre { position: absolute; inset: 0; }
+.painel .linha .sobe { position: relative; z-index: 1; }
+.painel .erro-msg { margin-top: 10px; padding: 0 4px; font-size: .875rem; color: var(--terracota); }
+.painel .aviso.ruim { background: rgba(179,76,54,.13); color: var(--terracota); }
+.painel .aviso.solto { display: block; font-weight: 500; line-height: 1.45; }
+.painel a.chip, .painel a.btn { display: inline-flex; align-items: center; justify-content: center; }
+.painel a.btn { display: flex; }
+.painel .cartao .cab a { font-weight: 600; }
+.painel .cartao .pe .pil { white-space: normal; border-radius: 12px; }
+.painel .linha .tx.quebra > b { white-space: normal; overflow: visible; }
+.painel .colunas > div { min-width: 0; }
+.painel textarea.campo { min-height: 120px; }
+.painel select.campo { appearance: auto; }
+
+@media (min-width: 900px) {
+  .painel .tela { max-width: 1040px; }
+  .painel .colunas { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; align-items: start; }
+  .painel .cima .seg { max-width: 440px; margin: 0 auto; }
+}
+
 @tailwind utilities;

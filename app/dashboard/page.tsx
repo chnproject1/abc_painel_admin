@@ -3,8 +3,13 @@ import { useState, useEffect, Suspense, useCallback } from "react";
 import { useSession, signOut } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import SeletorPais from "@/components/SeletorPais";
+import { Abas } from "@/components/painel/Casca";
+import { Titulo, Pil, Caixa, Atencao, BarraEntrega, FiltrosFinos, Paginacao, num, TOM_VIDEO, type Corte, type Tom } from "@/components/painel/Pecas";
 import { estadoVideo, type VideoResumo } from "@/lib/video-estado";
+
+/* Painel do Brasil. Três abas (embaixo): Resumo — sempre o total, sem filtro de data —,
+   Pedidos — a busca, os filtros (estado, datas, plano) e a lista — e Mais.
+   Quem não é admin só tem a busca. O desenho é o do painel inteiro (components/painel). */
 
 interface Pedido {
   id: string;
@@ -38,13 +43,7 @@ interface Stats {
 
 const BUMPS_INICIO: [string, string][] = [["pagina", "✨ Página Premium"], ["estilo", "🎶 Estilo extra"], ["video", "🎬 Vídeo com letra"]];
 
-const STATUS_COR: Record<string, string> = {
-  pendente:    "bg-gray-100 text-gray-500",
-  pago:        "bg-green-100 text-green-700",
-  concluido:   "bg-green-100 text-green-700",
-  cancelado:   "bg-red-100 text-red-700",
-  processando: "bg-blue-100 text-blue-700",
-};
+const TOM_STATUS: Record<string, Tom> = { pendente: "cinza", pago: "ok", concluido: "ok", cancelado: "ruim", processando: "sol" };
 
 const FILTRO_LABEL: Record<string, string> = {
   todos:     "Todos os pedidos",
@@ -67,103 +66,44 @@ for (const [item, rotulo] of [["pagina", "Página Premium"], ["estilo", "Estilo 
   }
 }
 
-/* Cores dos cards — as mesmas do ES (Compraram branco, Entregue verde,
-   Pendente amarelo, Erro vermelho, Sem rastreio azul). */
-const COR = {
-  total:    "bg-white border-gray-200 text-gray-800",
-  entregue: "bg-green-50 border-green-200 text-green-800",
-  pendente: "bg-yellow-50 border-yellow-200 text-yellow-800",
-  erro:     "bg-red-50 border-red-200 text-red-800",
-  rastreio: "bg-blue-50 border-blue-200 text-blue-800",
-};
+/* Os filtros de estado da aba Pedidos (os chips). O número de cada um vem do Resumo. */
+const CHIPS: [string, string][] = [["todos", "Todos"], ["erro", "Com erro"], ["pendentes", "Pendente envio"], ["entregues", "Entregues"], ["rastreio", "Sem rastreio"]];
 
-/* Card compacto, igual ao do início do ES: abre a lista com a mesma regra que contou o número. */
-function MiniCard({
-  rotulo, valor, chave, cor, ativo, onClick,
-}: {
-  rotulo: string; valor: number; chave: string; cor: string; ativo: string | null; onClick: (chave: string) => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={() => onClick(chave)}
-      className={`rounded-lg border px-3 py-2 text-left w-full transition-all hover:opacity-90 hover:shadow-sm ${cor} ${
-        ativo === chave ? "ring-2 ring-offset-1 ring-current" : ""
-      }`}
-    >
-      <p className="text-[10px] font-medium uppercase tracking-wide opacity-70 leading-tight truncate">{rotulo}</p>
-      <p className="text-xl font-bold tabular-nums leading-tight mt-0.5">{valor.toLocaleString("pt-BR")}</p>
-    </button>
-  );
-}
-
-/* Uma linha por produto, colunas fixas: Compraram · Entregue · Pendente envio · Erro · Sem rastreio */
-function LinhaProduto({
-  titulo, detalhe, cards, ativo, onClick,
-}: {
-  titulo: string; detalhe?: string; ativo: string | null; onClick: (chave: string) => void;
-  cards: { rotulo: string; valor: number; chave: string; cor: string }[];
-}) {
-  return (
-    <div>
-      <p className="text-sm font-semibold text-gray-700 mb-2">
-        {titulo} {detalhe && <span className="text-xs font-normal text-gray-400">{detalhe}</span>}
-      </p>
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        {cards.map(c => <MiniCard key={c.chave} {...c} ativo={ativo} onClick={onClick} />)}
-      </div>
-    </div>
-  );
-}
-
-function PedidoCard({ p }: { p: Pedido }) {
+/* Uma linha da lista: a faixa da esquerda avisa do que está parado (vermelho = pago sem música;
+   amarelo = música gerada e não entregue). A linha inteira abre o pedido. */
+function LinhaPedido({ p }: { p: Pedido }) {
   const gerada = p.gerou_musica || !!p.link_audio || !!p.link_pagina;
   const naoEntregue = gerada && !p.entrega_whatsapp && !p.entrega_email;
   const alertaPago  = p.status === "pago" && !gerada;
   const entregue    = p.entrega_whatsapp || p.entrega_email;
-
-  const cardClass = alertaPago
-    ? "bg-red-50 border-red-200 hover:border-red-400"
-    : naoEntregue
-    ? "bg-yellow-50 border-yellow-200 hover:border-yellow-400"
-    : "bg-white border-gray-200 hover:border-avocado-400";
+  const video = p.video ? estadoVideo(p.video) : null;
 
   return (
-    <Link
-      href={`/dashboard/pedido/${p.id}`}
-      className={`block rounded-xl border p-4 sm:p-5 hover:shadow-sm transition-all ${cardClass}`}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex-1 min-w-0">
-          <p className="font-semibold text-gray-900 truncate">{p.nome || "(sem nome)"}</p>
-          <p className="text-sm text-gray-500 truncate">{p.telefone} · {p.email?.split("?")[0]}</p>
-          <p className="text-sm text-gray-500 mt-1">
-            {p.plano && <span className="capitalize">{p.plano}</span>}
-            {p.estilo && <span> · {p.estilo}</span>}
-            {p.data_pedido && (
-              <span> · {new Date(p.data_pedido).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span>
-            )}
-          </p>
-          {alertaPago  && <p className="text-xs text-red-500 font-medium mt-1">Pago — música não gerada</p>}
-          {naoEntregue && <p className="text-xs text-yellow-600 font-medium mt-1">Música gerada — aguardando entrega</p>}
-          {p.video && (() => { const e = estadoVideo(p.video); return (
-            <p className="text-xs font-medium mt-1"><span className={`px-1.5 py-0.5 rounded ${e.cor}`}>🎬 Vídeo: {e.rotulo}</span></p>
-          ); })()}
-        </div>
-        <div className="flex flex-col items-end gap-2 shrink-0">
-          <span className={`text-xs font-medium px-2 py-1 rounded-full ${STATUS_COR[p.status] ?? "bg-gray-100 text-gray-600"}`}>
-            {p.status}
-          </span>
-          {entregue && <span className="text-xs text-avocado-600 font-medium">✓ Entregue</span>}
-          {gerada && !entregue && <span className="text-xs text-gray-500">Música gerada</span>}
-        </div>
-      </div>
+    <Link href={`/dashboard/pedido/${p.id}`} className={`linha ${alertaPago ? "erro" : naoEntregue ? "pend" : ""}`}>
+      <span className="mono">{(p.nome || "?").trim().charAt(0).toUpperCase() || "?"}</span>
+      <span className="tx">
+        <b>{p.nome || "(sem nome)"}</b>
+        <span>{p.telefone} · {p.email?.split("?")[0]}</span>
+        {(p.plano || p.estilo) && <span className="capitalize">{[p.plano, p.estilo].filter(Boolean).join(" · ")}</span>}
+        <span className="pils">
+          <Pil tom={TOM_STATUS[p.status] ?? "cinza"}>{p.status}</Pil>
+          {alertaPago  && <Pil tom="ruim">pago — música não gerada</Pil>}
+          {naoEntregue && <Pil tom="sol">música gerada — aguardando entrega</Pil>}
+          {entregue    && <Pil tom="ok">✓ entregue</Pil>}
+          {video && <Pil tom={TOM_VIDEO[video.chave] ?? "cinza"}>🎬 Vídeo: {video.rotulo}</Pil>}
+        </span>
+      </span>
+      {p.data_pedido && (
+        <span className="dir">
+          <span className="num">{new Date(p.data_pedido).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "")}</span>
+        </span>
+      )}
     </Link>
   );
 }
 
 function DashboardContent() {
-  const { data: session } = useSession();
+  const { data: session, status: sessao } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
   const isAdmin = (session?.user as any)?.role === "ADMIN";
@@ -178,7 +118,7 @@ function DashboardContent() {
   // Stats
   const [stats, setStats] = useState<Stats | null>(null);
 
-  // Filtro (cards) — estado espelhado na URL
+  // Filtro da lista — estado espelhado na URL
   const [filtroAtivo, setFiltroAtivo]       = useState<string | null>(searchParams.get("view"));
   const [filtroData, setFiltroData]         = useState(searchParams.get("data") ?? "");
   const [filtroDesde, setFiltroDesde]       = useState(searchParams.get("desde") ?? "");
@@ -190,6 +130,10 @@ function DashboardContent() {
   const [totalPaginas, setTotalPaginas]     = useState(1);
   const [totalFiltro, setTotalFiltro]       = useState(0);
   const [carregandoFiltro, setCarregandoFiltro] = useState(false);
+
+  /* A aba vem da URL: ?aba=mais, ?aba=pedidos, ou qualquer filtro/busca (= Pedidos). Sem nada, o Resumo. */
+  const naLista = ["view", "q", "plano", "data", "desde", "ate"].some((k) => searchParams.get(k));
+  const aba = searchParams.get("aba") === "mais" ? "mais" : searchParams.get("aba") === "pedidos" || naLista || !isAdmin ? "pedidos" : "resumo";
 
   useEffect(() => {
     const q     = searchParams.get("q");
@@ -233,7 +177,9 @@ function DashboardContent() {
     }
   }
 
-  const carregarFiltro = useCallback(async (filtro: string, pagina = 1, data = "", desde = "", ate = "", plano = "") => {
+  /* `empilha`: vindo do Resumo, a lista entra no histórico (o voltar do celular volta ao Resumo);
+     mexer nos filtros dentro de Pedidos só troca o endereço. */
+  const carregarFiltro = useCallback(async (filtro: string, pagina = 1, data = "", desde = "", ate = "", plano = "", empilha = false) => {
     setBuscaFeita(false);
     setCarregandoFiltro(true);
     setFiltroAtivo(filtro);
@@ -247,7 +193,7 @@ function DashboardContent() {
     if (desde) params.set("desde", desde);
     if (ate)   params.set("ate", ate);
     if (plano) params.set("plano", plano);
-    router.replace(`/dashboard?${params.toString()}`);
+    if (empilha) router.push(`/dashboard?${params.toString()}`); else router.replace(`/dashboard?${params.toString()}`);
     try {
       const apiParams = new URLSearchParams({ filtro, page: String(pagina) });
       if (data)  apiParams.set("data", data);
@@ -264,45 +210,28 @@ function DashboardContent() {
     }
   }, []);
 
-  function handleCardClick(filtro: string) {
-    if (filtroAtivo === filtro && !filtroData && !filtroDesde && !filtroAte && !filtroPlano) {
-      setFiltroAtivo(null);
-      router.replace("/dashboard");
-    } else {
-      carregarFiltro(filtro, 1, filtroData, filtroDesde, filtroAte, filtroPlano);
-    }
-  }
+  // Entrou em Pedidos sem nada escolhido (pela aba): mostra todos
+  const semEscolha = aba === "pedidos" && isAdmin && !filtroAtivo && !buscaFeita && !carregandoBusca && !searchParams.get("q");
+  useEffect(() => {
+    if (semEscolha) carregarFiltro("todos");
+  }, [semEscolha, carregarFiltro]);
+
+  /* Um número do Resumo abre a lista com a mesma regra que o contou — sem data nem plano, para bater com o total. */
+  const abrir = (filtro: string) => carregarFiltro(filtro, 1, "", "", "", "", true);
+  const filtrar = (filtro: string) => carregarFiltro(filtro, 1, filtroData, filtroDesde, filtroAte, filtroPlano);
 
   function handleDataChange(novaData: string) {
-    setFiltroData(novaData);
-    setFiltroDesde("");
-    setFiltroAte("");
     carregarFiltro(filtroAtivo ?? "todos", 1, novaData, "", "", filtroPlano);
   }
-
   function handleDesdeChange(novoDesde: string) {
-    setFiltroDesde(novoDesde);
-    setFiltroData("");
     carregarFiltro(filtroAtivo ?? "todos", 1, "", novoDesde, filtroAte, filtroPlano);
   }
-
   function handleAteChange(novoAte: string) {
-    setFiltroAte(novoAte);
-    setFiltroData("");
     carregarFiltro(filtroAtivo ?? "todos", 1, "", filtroDesde, novoAte, filtroPlano);
   }
-
   function limparFiltroData() {
-    setFiltroData("");
-    setFiltroDesde("");
-    setFiltroAte("");
-    if (filtroAtivo || filtroPlano) {
-      carregarFiltro(filtroAtivo ?? "todos", 1, "", "", "", filtroPlano);
-    } else {
-      router.replace("/dashboard");
-    }
+    carregarFiltro(filtroAtivo ?? "todos", 1, "", "", "", filtroPlano);
   }
-
   function handlePlanoClick(plano: string) {
     const novo = filtroPlano === plano ? "" : plano;
     carregarFiltro(filtroAtivo ?? "todos", 1, filtroData, filtroDesde, filtroAte, novo);
@@ -315,286 +244,160 @@ function DashboardContent() {
     executarBusca(busca.trim());
   }
 
+  if (sessao === "loading") return <p className="conta">Carregando…</p>;
+
+  /* ---------- Resumo ---------- */
+  const corteMusica: Record<Corte, string> = { todos: "pagos", ok: "entregues", pend: "pendentes", erro: "erro", rastreio: "rastreio" };
+  const corteVideo: Record<Corte, string>  = { todos: "video_pagos", ok: "video_entregues", pend: "video_pendentes", erro: "video_erro", rastreio: "video_rastreio" };
+  const corteBump: Record<Corte, string>   = { todos: "todos", ok: "entregue", pend: "pendente", erro: "erro", rastreio: "rastreio" };
+  const atencao: { chave: string; texto: string; erro?: boolean }[] = [];
+  if (stats) {
+    if (stats.erro_geracao)    atencao.push({ chave: "erro", texto: `${num(stats.erro_geracao)} música(s) com erro de geração`, erro: true });
+    if (stats.pendentes_envio) atencao.push({ chave: "pendentes", texto: `${num(stats.pendentes_envio)} música(s) sem entregar` });
+    for (const [item, rotulo] of BUMPS_INICIO) {
+      const b = stats.bumps?.[item];
+      if (b?.erro)     atencao.push({ chave: `bump_${item}_erro`, texto: `${rotulo}: ${num(b.erro)} com erro de geração`, erro: true });
+      if (b?.pendente) atencao.push({ chave: `bump_${item}_pendente`, texto: `${rotulo}: ${num(b.pendente)} sem entregar` });
+    }
+    if (stats.video?.erro_geracao)    atencao.push({ chave: "video_erro", texto: `🎬 Vídeo com fotos: ${num(stats.video.erro_geracao)} com erro de geração`, erro: true });
+    if (stats.video?.pendentes_envio) atencao.push({ chave: "video_pendentes", texto: `🎬 Vídeo com fotos: ${num(stats.video.pendentes_envio)} pendente(s) de envio` });
+    if (stats.pendentes_rastreio)     atencao.push({ chave: "rastreio", texto: `${num(stats.pendentes_rastreio)} venda(s) sem rastreio` });
+    if (stats.video?.sem_rastreio)    atencao.push({ chave: "video_rastreio", texto: `🎬 Vídeo com fotos: ${num(stats.video.sem_rastreio)} sem rastreio` });
+  }
+
+  /* ---------- Pedidos ---------- */
+  const semFiltroExtra = !filtroData && !filtroDesde && !filtroAte && !filtroPlano;
+  const contagem: Record<string, number | undefined> = stats && semFiltroExtra
+    ? { erro: stats.erro_geracao, pendentes: stats.pendentes_envio, entregues: stats.entregues, rastreio: stats.pendentes_rastreio }
+    : {};
+  const foraDosChips = !!filtroAtivo && !CHIPS.some(([k]) => k === filtroAtivo);
+
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-lg font-bold text-gray-900">abcMusic</h1>
-          <p className="text-xs text-gray-500 truncate">Olá, {session?.user?.name}</p>
-        </div>
-        <div className="flex items-center gap-3 shrink-0">
-          {/* Visão de recuperação: só admin, sem card na tela principal */}
-          {isAdmin && (
-            <Link href="/dashboard/recuperacao" className="text-sm text-gray-500 hover:text-gray-700">Recuperação</Link>
-          )}
-          <SeletorPais />
-          <button onClick={() => signOut({ callbackUrl: "/login" })} className="text-sm text-gray-500 hover:text-gray-700">
-            Sair
-          </button>
-        </div>
-      </header>
-
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
-
-        {/* Stats clicáveis — apenas admin. Entregas no formato do início do ES: uma linha por
-            produto. Os order bumps não têm rastreio próprio (vão na venda da frente): o
-            "Sem rastreio" deles é sempre 0, fica pelo alinhamento. */}
-        {isAdmin && stats && (
-          <div className="mb-6 bg-white rounded-xl border border-gray-200 p-4 space-y-4">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Entregas</p>
-            <LinhaProduto titulo="🎵 Música" ativo={filtroAtivo} onClick={handleCardClick} cards={[
-              { rotulo: "Compraram",       valor: stats.pagos,              chave: "pagos",     cor: COR.total },
-              { rotulo: "Entregue",        valor: stats.entregues ?? 0,     chave: "entregues", cor: COR.entregue },
-              { rotulo: "Pendente envio",  valor: stats.pendentes_envio,    chave: "pendentes", cor: COR.pendente },
-              { rotulo: "Erro de geração", valor: stats.erro_geracao,       chave: "erro",      cor: COR.erro },
-              { rotulo: "Sem rastreio",    valor: stats.pendentes_rastreio, chave: "rastreio",  cor: COR.rastreio },
-            ]} />
-            {BUMPS_INICIO.filter(([item]) => stats.bumps?.[item]).map(([item, titulo]) => {
-              const b = stats.bumps![item];
-              return (
-                <LinhaProduto key={item} titulo={titulo} detalhe="order bump" ativo={filtroAtivo} onClick={handleCardClick} cards={[
-                  { rotulo: "Compraram",       valor: b.todos,    chave: `bump_${item}_todos`,    cor: COR.total },
-                  { rotulo: "Entregue",        valor: b.entregue, chave: `bump_${item}_entregue`, cor: COR.entregue },
-                  { rotulo: "Pendente envio",  valor: b.pendente, chave: `bump_${item}_pendente`, cor: COR.pendente },
-                  { rotulo: "Erro de geração", valor: b.erro,     chave: `bump_${item}_erro`,     cor: COR.erro },
-                  { rotulo: "Sem rastreio",    valor: 0,          chave: `bump_${item}_rastreio`, cor: COR.rastreio },
-                ]} />
-              );
-            })}
-            {stats.video && (
-              <LinhaProduto titulo="🎬 Vídeo com fotos" detalhe={`upsell · ${stats.video.total.toLocaleString("pt-BR")} links enviados`} ativo={filtroAtivo} onClick={handleCardClick} cards={[
-                { rotulo: "Compraram",       valor: stats.video.pagos,           chave: "video_pagos",     cor: COR.total },
-                { rotulo: "Entregue",        valor: stats.video.entregues ?? 0,  chave: "video_entregues", cor: COR.entregue },
-                { rotulo: "Pendente envio",  valor: stats.video.pendentes_envio, chave: "video_pendentes", cor: COR.pendente },
-                { rotulo: "Erro de geração", valor: stats.video.erro_geracao,    chave: "video_erro",      cor: COR.erro },
-                { rotulo: "Sem rastreio",    valor: stats.video.sem_rastreio,    chave: "video_rastreio",  cor: COR.rastreio },
+    <>
+      {aba === "resumo" && (
+        <>
+          <Titulo sobre="abcMusic · Brasil">Resumo</Titulo>
+          {!stats ? <p className="conta">Carregando…</p> : (
+            <>
+              <Caixa rotulo="PEDIDOS PAGOS" valor={num(stats.pagos)} itens={[
+                { rotulo: "Entregues", valor: num(stats.entregues ?? 0), onClick: () => abrir("entregues") },
+                { rotulo: "Pendentes", valor: num(stats.pendentes_envio), onClick: () => abrir("pendentes") },
+                { rotulo: "Com erro",  valor: num(stats.erro_geracao),    onClick: () => abrir("erro") },
               ]} />
-            )}
-          </div>
-        )}
-
-        {/* Busca */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-6 mb-6">
-          <h2 className="text-base font-semibold text-gray-800 mb-4">Buscar pedido</h2>
-          <form onSubmit={handleBuscar} className="flex gap-2">
-            <input
-              type="text"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Telefone ou email do cliente"
-              className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-avocado-500"
-            />
-            <button
-              type="submit"
-              disabled={carregandoBusca || !busca.trim()}
-              className="bg-avocado-600 hover:bg-avocado-700 disabled:opacity-50 text-white font-medium rounded-lg px-5 py-2 text-sm transition-colors"
-            >
-              {carregandoBusca ? "Buscando..." : "Buscar"}
-            </button>
-          </form>
-          {erroBusca && <p className="mt-3 text-red-600 text-sm">{erroBusca}</p>}
-        </div>
-
-        {/* Resultados busca */}
-        {buscaFeita && (
-          <div className="space-y-3 mb-6">
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-gray-500">{resultados.length} pedido(s) encontrado(s)</p>
-              <button
-                onClick={() => { setBuscaFeita(false); setBusca(""); router.replace("/dashboard"); }}
-                className="text-xs text-gray-400 hover:text-gray-600 px-2 py-1 rounded-lg border border-gray-200 hover:bg-gray-50"
-              >
-                ✕ limpar busca
-              </button>
-            </div>
-            {resultados.length === 0
-              ? <p className="text-center text-gray-500 py-8">Nenhum pedido encontrado.</p>
-              : resultados.map(p => <PedidoCard key={p.id} p={p} />)
-            }
-          </div>
-        )}
-
-        {/* Filtros e lista — apenas admin, ocultos durante busca */}
-        {isAdmin && !buscaFeita && <>
-
-        {/* Filtro por data */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-5 mb-6">
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Filtrar por data</p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="flex flex-col gap-1">
-              <label className="text-xs text-gray-400">Dia exato</label>
-              <input
-                type="date"
-                value={filtroData}
-                onChange={(e) => handleDataChange(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-avocado-500"
-              />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label className="text-xs text-gray-400">De</label>
-              <input
-                type="datetime-local"
-                value={filtroDesde}
-                onChange={(e) => handleDesdeChange(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-avocado-500"
-              />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label className="text-xs text-gray-400">Até</label>
-              <input
-                type="datetime-local"
-                value={filtroAte}
-                onChange={(e) => handleAteChange(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-avocado-500"
-              />
-            </div>
-          </div>
-          {(filtroData || filtroDesde || filtroAte) && (
-            <div className="flex items-center justify-between mt-3">
-              <p className="text-xs text-gray-500">
-                {filtroData ? (
-                  <>Exibindo pedidos de{" "}
-                    <span className="font-medium text-gray-700">
-                      {new Date(`${filtroData}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    {filtroDesde && <>De <span className="font-medium text-gray-700">{new Date(`${filtroDesde}:00-03:00`).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span></>}
-                    {filtroDesde && filtroAte && " "}
-                    {filtroAte && <>até <span className="font-medium text-gray-700">{new Date(`${filtroAte}:00-03:00`).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span></>}
-                  </>
-                )}
-              </p>
-              <button
-                onClick={limparFiltroData}
-                className="text-xs text-gray-400 hover:text-gray-600 px-2 py-1 rounded-lg border border-gray-200 hover:bg-gray-50 shrink-0 ml-3"
-              >
-                ✕ limpar
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Filtro por plano — só admin */}
-        {isAdmin && planos.length > 0 && (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-5 mb-6">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Filtrar por plano</p>
-            <div className="flex flex-wrap gap-2">
-              {planos.map((p) => (
-                <button
-                  key={p}
-                  onClick={() => handlePlanoClick(p)}
-                  className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-all capitalize ${
-                    filtroPlano === p
-                      ? "bg-gray-800 text-white border-gray-800"
-                      : "bg-white text-gray-600 border-gray-200 hover:border-gray-400 hover:text-gray-800"
-                  }`}
-                >
-                  {p}
-                </button>
-              ))}
-              {filtroPlano && (
-                <button
-                  onClick={() => handlePlanoClick(filtroPlano)}
-                  className="px-3 py-1.5 rounded-lg text-sm text-gray-400 hover:text-gray-600 border border-dashed border-gray-200 hover:border-gray-400 transition-all"
-                >
-                  ✕ limpar
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Lista filtrada pelo card */}
-        {(filtroAtivo || filtroData || filtroDesde || filtroAte || filtroPlano) && (
-          <div>
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <p className="text-sm font-semibold text-gray-700">
-                  {filtroAtivo ? FILTRO_LABEL[filtroAtivo] : "Todos os pedidos"}
-                  {filtroData && (
-                    <span className="ml-2 font-normal text-gray-500">
-                      — {new Date(`${filtroData}T12:00:00`).toLocaleDateString("pt-BR")}
-                    </span>
-                  )}
-                  {filtroDesde && (
-                    <span className="ml-2 font-normal text-gray-500">
-                      — a partir de {new Date(`${filtroDesde}:00-03:00`).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
-                    </span>
-                  )}
-                  {filtroPlano && (
-                    <span className="ml-2 font-normal text-gray-500 capitalize">
-                      — plano {filtroPlano}
-                    </span>
-                  )}
-                </p>
-                {!carregandoFiltro && (
-                  <p className="text-xs text-gray-500">{totalFiltro.toLocaleString("pt-BR")} pedido(s) · página {paginaAtual} de {totalPaginas}</p>
-                )}
-              </div>
-              <button
-                onClick={() => {
-                  setFiltroAtivo(null);
-                  setFiltroData("");
-                  setFiltroDesde("");
-                  setFiltroAte("");
-                  setFiltroPlano("");
-                  router.replace("/dashboard");
-                }}
-                className="text-xs text-gray-400 hover:text-gray-600"
-              >
-                ✕ fechar
-              </button>
-            </div>
-
-            {carregandoFiltro ? (
-              <p className="text-center text-gray-500 py-8">Carregando...</p>
-            ) : (
-              <>
-                <div className="space-y-3">
-                  {pedidosFiltro.length === 0
-                    ? <p className="text-center text-gray-500 py-8">Nenhum pedido.</p>
-                    : pedidosFiltro.map(p => <PedidoCard key={p.id} p={p} />)
-                  }
+              <div className="colunas">
+                <div>
+                  <Atencao itens={atencao.map((a) => ({ ...a, onClick: () => abrir(a.chave) }))} />
                 </div>
-
-                {/* Paginação */}
-                {totalPaginas > 1 && (
-                  <div className="flex items-center justify-center gap-2 mt-6">
-                    <button
-                      disabled={paginaAtual === 1}
-                      onClick={() => carregarFiltro(filtroAtivo ?? "todos", paginaAtual - 1, filtroData, filtroDesde, filtroAte, filtroPlano)}
-                      className="px-3 py-1.5 text-sm rounded-lg border border-gray-200 disabled:opacity-40 hover:bg-gray-50"
-                    >
-                      ← Anterior
-                    </button>
-                    <span className="text-sm text-gray-500">
-                      {paginaAtual} / {totalPaginas}
-                    </span>
-                    <button
-                      disabled={paginaAtual === totalPaginas}
-                      onClick={() => carregarFiltro(filtroAtivo ?? "todos", paginaAtual + 1, filtroData, filtroDesde, filtroAte, filtroPlano)}
-                      className="px-3 py-1.5 text-sm rounded-lg border border-gray-200 disabled:opacity-40 hover:bg-gray-50"
-                    >
-                      Próxima →
-                    </button>
+                <div>
+                  {/* Entregas: uma barra por produto. Os order bumps não têm rastreio próprio (vão na venda da frente). */}
+                  <div className="sec">
+                    <h2>Entregas <span>por produto</span></h2>
+                    <div className="grupo">
+                      <BarraEntrega nome="🎵 Música" total={stats.pagos} ok={stats.entregues ?? 0} pend={stats.pendentes_envio} erro={stats.erro_geracao}
+                        semRastreio={stats.pendentes_rastreio} ver={(c) => abrir(corteMusica[c])} />
+                      {BUMPS_INICIO.filter(([item]) => stats.bumps?.[item]).map(([item, titulo]) => {
+                        const b = stats.bumps![item];
+                        return <BarraEntrega key={item} nome={titulo} nota="order bump" total={b.todos} ok={b.entregue} pend={b.pendente} erro={b.erro}
+                          ver={(c) => abrir(`bump_${item}_${corteBump[c]}`)} />;
+                      })}
+                      {stats.video && (
+                        <BarraEntrega nome="🎬 Vídeo com fotos" nota={`upsell · ${num(stats.video.total)} links enviados`} total={stats.video.pagos}
+                          ok={stats.video.entregues ?? 0} pend={stats.video.pendentes_envio} erro={stats.video.erro_geracao}
+                          semRastreio={stats.video.sem_rastreio} ver={(c) => abrir(corteVideo[c])} />
+                      )}
+                    </div>
                   </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
+                </div>
+              </div>
+            </>
+          )}
+        </>
+      )}
 
-        </>}
-      </main>
-    </div>
+      {aba === "pedidos" && (
+        <>
+          <Titulo sobre="abcMusic · Brasil">Pedidos</Titulo>
+          <form onSubmit={handleBuscar} className="buscar">
+            <input type="text" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Telefone ou e-mail do cliente" className="busca" />
+            <button type="submit" disabled={carregandoBusca || !busca.trim()}>{carregandoBusca ? "Buscando…" : "Buscar"}</button>
+          </form>
+          {erroBusca && <p className="erro-msg">{erroBusca}</p>}
+
+          {/* Resultado da busca */}
+          {buscaFeita && (
+            <>
+              <p className="conta">
+                {resultados.length} pedido(s) encontrado(s) ·{" "}
+                <button type="button" style={{ color: "var(--terracota)", fontWeight: 600 }}
+                  onClick={() => { setBuscaFeita(false); setBusca(""); router.replace("/dashboard?aba=pedidos"); }}>✕ limpar busca</button>
+              </p>
+              {resultados.length > 0 && <div className="grupo">{resultados.map(p => <LinhaPedido key={p.id} p={p} />)}</div>}
+            </>
+          )}
+
+          {/* Filtros e lista — apenas admin, ocultos durante a busca */}
+          {isAdmin && !buscaFeita && (
+            <>
+              <div className="rolar">
+                {foraDosChips && <button type="button" className="chip sel">{FILTRO_LABEL[filtroAtivo!] ?? filtroAtivo}</button>}
+                {CHIPS.map(([k, rotulo]) => (
+                  <button key={k} type="button" className={`chip${filtroAtivo === k ? " sel" : ""}`} onClick={() => filtrar(k)}>
+                    {rotulo}{contagem[k] != null && <b>{num(contagem[k]!)}</b>}
+                  </button>
+                ))}
+              </div>
+              <FiltrosFinos dia={filtroData} de={filtroDesde} ate={filtroAte} comHora
+                onDia={handleDataChange} onDe={handleDesdeChange} onAte={handleAteChange} onLimpar={limparFiltroData}>
+                {planos.map((p) => (
+                  <button key={p} type="button" className={`chip fino capitalize${filtroPlano === p ? " sel" : ""}`} onClick={() => handlePlanoClick(p)}>{p}</button>
+                ))}
+              </FiltrosFinos>
+
+              {carregandoFiltro ? <p className="conta">Carregando…</p> : (
+                <>
+                  <p className="conta">
+                    {filtroAtivo ? FILTRO_LABEL[filtroAtivo] ?? filtroAtivo : "Todos os pedidos"} · {num(totalFiltro)} pedido(s)
+                    {totalPaginas > 1 && ` · página ${paginaAtual} de ${totalPaginas}`}
+                  </p>
+                  {pedidosFiltro.length > 0 && <div className="grupo">{pedidosFiltro.map(p => <LinhaPedido key={p.id} p={p} />)}</div>}
+                  <Paginacao pagina={paginaAtual} total={totalPaginas}
+                    ir={(pg) => carregarFiltro(filtroAtivo ?? "todos", pg, filtroData, filtroDesde, filtroAte, filtroPlano)} />
+                </>
+              )}
+            </>
+          )}
+        </>
+      )}
+
+      {aba === "mais" && (
+        <>
+          <Titulo sobre="abcMusic · Brasil">Mais</Titulo>
+          <div className="grupo" style={{ marginTop: 14 }}>
+            {/* Visão de recuperação: só admin */}
+            {isAdmin && (
+              <Link href="/dashboard/recuperacao" className="linha">
+                <span className="ic">🎁</span>
+                <span className="tx"><b>Recuperação</b><span>mensagens de recuperação pelo WhatsApp</span></span>
+                <span className="seta">›</span>
+              </Link>
+            )}
+            <button type="button" className="linha" onClick={() => signOut({ callbackUrl: "/login" })}>
+              <span className="ic">↩</span>
+              <span className="tx"><b>Sair</b><span>Olá, {session?.user?.name}</span></span>
+              <span className="seta">›</span>
+            </button>
+          </div>
+        </>
+      )}
+
+      <Abas op="br" ativa={aba} />
+    </>
   );
 }
 
 export default function DashboardPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-gray-50"><p className="text-gray-500">Carregando...</p></div>}>
+    <Suspense fallback={<p className="conta">Carregando…</p>}>
       <DashboardContent />
     </Suspense>
   );

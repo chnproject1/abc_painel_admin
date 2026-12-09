@@ -129,6 +129,7 @@ export async function GET(req: NextRequest) {
         email: true,
         plano: true,
         canal: true,
+        funil: true,   // o selo V3 / V2 da lista
         status: true,
         up1_status: true,
         up2_status: true,

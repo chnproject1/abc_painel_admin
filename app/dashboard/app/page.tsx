@@ -1,88 +1,83 @@
 "use client";
-import { useEffect, useState } from "react";
-import { useSession, signOut } from "next-auth/react";
-import Link from "next/link";
-import PainelApp, { type DadosApp } from "@/components/PainelApp";
+import { Suspense, useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
+import { useSearchParams } from "next/navigation";
+import PainelApp, { type AbaApp, type DadosApp } from "@/components/PainelApp";
+import { Abas } from "@/components/painel/Casca";
+import { FiltrosFinos } from "@/components/painel/Pecas";
 
 /* Painel do APP (abcmusic-app): contas, abcPremium, canções e extras pedidos
-   pelo app. Só admin. Os dados vêm de /api/es/app; o desenho é o PainelApp. */
+   pelo app. Só admin. Os dados vêm de /api/es/app; o desenho é o PainelApp.
+   O Resumo é sempre o total (a API sem datas). As datas são um filtro das listas
+   (Quiz V3 e Movimento): com elas, a API é chamada de novo só para o período. */
 
-const hoje = () => new Date(Date.now() - 4 * 3600000).toISOString().slice(0, 10);   // o dia no fuso do filtro (−04:00)
-const diasAtras = (n: number) => new Date(Date.now() - 4 * 3600000 - n * 86400000).toISOString().slice(0, 10);
-const ATALHOS: { rotulo: string; de: () => string; ate: () => string }[] = [
-  { rotulo: "Hoje",    de: hoje,               ate: hoje },
-  { rotulo: "7 dias",  de: () => diasAtras(6),  ate: hoje },
-  { rotulo: "30 dias", de: () => diasAtras(29), ate: hoje },
-  { rotulo: "Tudo",    de: () => "",           ate: () => "" },
-];
+const ABAS: AbaApp[] = ["resumo", "quiz", "clientes", "movimento"];
 
-export default function DashboardApp() {
+async function buscar(de: string, ate: string): Promise<DadosApp> {
+  const r = await fetch(`/api/es/app?de=${de}&ate=${ate}`);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "erro " + r.status);
+  return r.json();
+}
+
+function Conteudo() {
   const { data: session } = useSession();
   const isAdmin = (session?.user as any)?.role === "ADMIN";
-  const [de, setDe] = useState(diasAtras(29));
-  const [ate, setAte] = useState(hoje());
-  const [dados, setDados] = useState<DadosApp | null>(null);
+  const pedida = useSearchParams().get("aba") as AbaApp | null;
+  const aba: AbaApp = pedida && ABAS.includes(pedida) ? pedida : "resumo";
+
+  const [dados, setDados] = useState<DadosApp | null>(null);       // o total
+  const [periodo, setPeriodo] = useState<DadosApp | null>(null);   // só as datas escolhidas
   const [erro, setErro] = useState("");
+  // o filtro de datas (no fuso do filtro da API, −04:00): um dia exato, ou de / até
+  const [dia, setDia] = useState("");
+  const [de, setDe] = useState("");
+  const [ate, setAte] = useState("");
+  const desde = dia || de, fim = dia || ate;
 
   useEffect(() => {
     if (!isAdmin) return;
     let vivo = true;
     setErro("");
-    fetch(`/api/es/app?de=${de}&ate=${ate}`)
-      .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "erro " + r.status); return r.json(); })
-      .then((d) => { if (vivo) setDados(d); })
-      .catch((e) => { if (vivo) setErro(String(e.message || e)); });
+    buscar("", "").then((d) => { if (vivo) setDados(d); }).catch((e) => { if (vivo) setErro(String(e.message || e)); });
     return () => { vivo = false; };
-  }, [de, ate, isAdmin]);
+  }, [isAdmin]);
 
-  const campo = "w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-avocado-500";
+  useEffect(() => {
+    if (!isAdmin) return;
+    setPeriodo(null);
+    if (!desde && !fim) return;
+    let vivo = true;
+    buscar(desde, fim).then((d) => { if (vivo) setPeriodo(d); }).catch((e) => { if (vivo) setErro(String(e.message || e)); });
+    return () => { vivo = false; };
+  }, [desde, fim, isAdmin]);
+
+  const limparDatas = () => { setDia(""); setDe(""); setAte(""); };
+  const comDatas = !!(desde || fim);
+  const datas = (
+    <FiltrosFinos dia={dia} de={de} ate={ate}
+      onDia={(v) => { setDia(v); setDe(""); setAte(""); }}
+      onDe={(v) => { setDe(v); setDia(""); }}
+      onAte={(v) => { setAte(v); setDia(""); }}
+      onLimpar={limparDatas} />
+  );
+
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-lg font-bold text-gray-900">abcMusic · App</h1>
-          <p className="text-xs text-gray-500 truncate">Olá, {session?.user?.name}</p>
-        </div>
-        <div className="flex items-center gap-3 shrink-0">
-          <Link href="/dashboard/es" className="text-sm text-gray-500 hover:text-gray-700">← Pedidos ES</Link>
-          <button onClick={() => signOut({ callbackUrl: "/login" })} className="text-sm text-gray-500 hover:text-gray-700">Sair</button>
-        </div>
-      </header>
+    <>
+      {session && !isAdmin && <p className="conta">Só o admin vê o painel do app.</p>}
+      {erro && <p className="erro-msg">Não deu para carregar: {erro}</p>}
+      {isAdmin && !dados && !erro && <p className="conta">Carregando…</p>}
+      {dados && (comDatas && !periodo && (aba === "quiz" || aba === "movimento")
+        ? <>{datas}<p className="conta">Carregando…</p></>
+        : <PainelApp dados={dados} lista={comDatas && periodo ? periodo : dados} aba={aba} datas={datas} limparDatas={limparDatas} />)}
+      <Abas op="app" ativa={aba} />
+    </>
+  );
+}
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
-        {session && !isAdmin && <p className="text-center text-gray-500 py-8">Só o admin vê o painel do app.</p>}
-        {isAdmin && (
-          <>
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-5 mb-6">
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Período</p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs text-gray-400">De</label>
-                  <input type="date" value={de} onChange={(e) => setDe(e.target.value)} className={campo} />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs text-gray-400">Até</label>
-                  <input type="date" value={ate} onChange={(e) => setAte(e.target.value)} className={campo} />
-                </div>
-                <div className="flex items-end gap-2 flex-wrap">
-                  {ATALHOS.map((a) => {
-                    const on = de === a.de() && ate === a.ate();
-                    return (
-                      <button key={a.rotulo} type="button" onClick={() => { setDe(a.de()); setAte(a.ate()); }}
-                        className={`text-sm px-2.5 py-2 rounded-lg border transition-colors ${on ? "bg-gray-800 border-gray-800 text-white" : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"}`}>
-                        {a.rotulo}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-            {erro && <p className="text-red-600 text-sm mb-4">Não deu para carregar: {erro}</p>}
-            {!dados && !erro && <p className="text-center text-gray-400 text-sm py-8">Carregando…</p>}
-            {dados && <PainelApp dados={dados} />}
-          </>
-        )}
-      </main>
-    </div>
+export default function DashboardApp() {
+  return (
+    <Suspense fallback={<p className="conta">Carregando…</p>}>
+      <Conteudo />
+    </Suspense>
   );
 }
