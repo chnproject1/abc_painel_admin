@@ -46,6 +46,11 @@ const INTERVALO_MS = 3000;  // entre um disparo e outro: no máximo ~10 execuç�
 const SITE = (process.env.ES_SITE_URL || "https://abcmusic-quiz-es.netlify.app").replace(/\/+$/, "");
 const QUIZ_V3 = (process.env.ES_PREMIUM_URL || "https://abcmusic-es-quiz-v3.netlify.app").replace(/\/+$/, "");
 const FUNIL_V3 = "abc-es-v3";
+/* Um site do quiz V3 por conta de anúncio (2026-12-09): a variável
+   ES_PREMIUM_URL_<id do pixel> diz o endereço do site daquela conta, e o e-mail leva a
+   pessoa de volta ao MESMO site em que ela entrou. Pixel sem a variável: o quiz V3 de sempre. */
+const quizV3De = (pixel?: string | null) =>
+  (process.env["ES_PREMIUM_URL_" + String(pixel || "").trim()] || QUIZ_V3).replace(/\/+$/, "");
 
 /* Como o site escreve cada moeda (MOEDAS_TELA / dinheiro() do index.html do quiz). */
 const MOEDAS: Record<string, { antes?: string; depois?: string; loc: string; codigo?: boolean }> = {
@@ -118,7 +123,7 @@ export async function POST(req: NextRequest) {
       recuperacao: 0,
       data_pedido: { lt: new Date(agora - ESPERA_MIN * 60000), gte: new Date(agora - JANELA_DIAS * 86400000) },
     },
-    select: { id: true, nome: true, email: true, plano: true, data_pedido: true, pais: true, funil: true, suno_task_id: true },
+    select: { id: true, nome: true, email: true, plano: true, data_pedido: true, pais: true, funil: true, suno_task_id: true, pixel_id: true },
     orderBy: { data_pedido: "asc" },
   });
 
@@ -143,7 +148,7 @@ export async function POST(req: NextRequest) {
   for (const c of fila.slice(0, LOTE)) {
     const email = limpaEmail(c.email);
     const previa = c.funil === FUNIL_V3 && !!c.suno_task_id;   // V3 com a música já gravada
-    const site = previa ? QUIZ_V3 : SITE;
+    const site = previa ? quizV3De(c.pixel_id) : SITE;
     const corpo = {
       pedido_id: c.id,
       email,
