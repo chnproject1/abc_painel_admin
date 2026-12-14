@@ -1,10 +1,11 @@
+import { intervalo } from "@/lib/painel/periodo";
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { uuidDoLink } from "@/lib/presentes";
 import { librosDe } from "@/lib/libro";
-import { arred, soma, nomeBonito, estadoPremium, inicioDoMes, tipoCancao, extraEntregue, SEL_EXTRAS, PLANOS } from "@/lib/app-painel";
+import { eventoDeTeste, arred, soma, nomeBonito, estadoPremium, inicioDoMes, tipoCancao, extraEntregue, SEL_EXTRAS, PLANOS } from "@/lib/app-painel";
 
 /**
  * Painel do APP (/dashboard/app) — só admin.
@@ -38,7 +39,6 @@ import { arred, soma, nomeBonito, estadoPremium, inicioDoMes, tipoCancao, extraE
 export const dynamic = "force-dynamic";
 
 const CLIENTES = 300, MOVIMENTO = 500;
-const dia = (d: string, fim: boolean) => new Date(`${d}T${fim ? "23:59:59.999" : "00:00:00"}-04:00`);   // o mesmo fuso do filtro de data do painel ES
 
 type Linha = { quando: Date; email: string; tipo: string; valor: number; detalhe: string | null; pedido_id: string | null; nome?: string | null };
 
@@ -49,10 +49,13 @@ export async function GET(req: NextRequest) {
 
   const de = req.nextUrl.searchParams.get("de") || "", ate = req.nextUrl.searchParams.get("ate") || "";
   const ok = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
-  const periodo: { gte?: Date; lte?: Date } = {};
-  if (ok(de)) periodo.gte = dia(de, false);
-  if (ok(ate)) periodo.lte = dia(ate, true);
-  const noPeriodo = (q: Date) => (!periodo.gte || q >= periodo.gte) && (!periodo.lte || q <= periodo.lte);
+  let periodo: { gte?: Date; lt?: Date } = {};
+  try {
+    if (ok(de) || ok(ate)) periodo = intervalo("es", "intervalo", ok(de) ? de : "", ok(ate) ? ate : "");
+  } catch {
+    return NextResponse.json({ error: "Confira o período escolhido." }, { status: 400 });
+  }
+  const noPeriodo = (q: Date) => (!periodo.gte || q >= periodo.gte) && (!periodo.lt || q < periodo.lt);
   const agora = new Date();
 
   const ativo = { premium_status: "ativa", OR: [{ premium_ate: null }, { premium_ate: { gt: agora } }] };
@@ -70,14 +73,24 @@ export async function GET(req: NextRequest) {
   /* o registro: do período (números e movimento) e o dos clientes da lista (histórico) */
   let sem_registro = false;
   let evPeriodo: Linha[] = [], evClientes: Linha[] = [];
+  const emTeste = new Set<string>();
   try {
     const sel = { criado_em: true, email: true, tipo: true, valor: true, detalhe: true, pedido_id: true } as const;
-    const [a, b] = await Promise.all([
+    const [a, b, ultimas] = await Promise.all([
       prisma.appEvento.findMany({ where: { criado_em: periodo, tipo: { not: "uso_dia" } }, orderBy: { criado_em: "desc" }, take: 5000, select: sel }),
       prisma.appEvento.findMany({ where: { email: { in: emails }, tipo: { not: "uso_dia" } }, orderBy: { criado_em: "desc" }, take: 5000, select: sel }),
+      // Mesma evidência do portal LATAM. Um pagamento posterior encerra o teste.
+      prisma.appEvento.findMany({
+        where: { email: { in: emails }, tipo: { in: ["assinou", "renovou"] } },
+        select: { email: true, valor: true, tipo: true, detalhe: true },
+        orderBy: [{ criado_em: "desc" }, { id: "desc" }], distinct: ["email"],
+      }),
     ]);
     const linha = (e: (typeof a)[number]): Linha => ({ quando: e.criado_em, email: e.email, tipo: e.tipo, valor: e.valor, detalhe: e.detalhe, pedido_id: e.pedido_id });
     evPeriodo = a.map(linha); evClientes = b.map(linha);
+    for (const u of ultimas) {
+      if (eventoDeTeste(u)) emTeste.add(u.email);
+    }
   } catch (e: any) {
     sem_registro = true;
     console.error("[es/app] registro indisponível (rodou o SQL da AppEvento?):", e?.message ?? e);
@@ -169,7 +182,7 @@ export async function GET(req: NextRequest) {
     const premium = estadoPremium(c, agora), inicio = inicioDoMes(c, agora);
     return {
       email: c.email, nome: nomes[c.email] ?? null, criado_em: c.criado_em, senha: !!c.senha_hash,
-      premium, premium_ate: c.premium_ate, plano: c.premium_plano,
+      premium, premium_ate: c.premium_ate, plano: c.premium_plano, teste: premium === "ativo" && emTeste.has(c.email),
       cancoes: cs.length,
       cancoes_mes: premium === "ativo" ? cs.filter((p) => p.canal === "premium" && p.criado_em >= inicio).length : null,
       extras: { video: ev.filter((e) => e.tipo === "video").length, estilo: ev.filter((e) => e.tipo === "estilo").length, libro: ev.filter((e) => e.tipo === "libro").length },
@@ -177,5 +190,5 @@ export async function GET(req: NextRequest) {
     };
   });
 
-  return NextResponse.json({ numeros, clientes, movimento, quiz_v3: quiz_v3.slice(0, MOVIMENTO), sem_registro, mais_clientes: totalContas > contas.length });
+  return NextResponse.json({ numeros, clientes, movimento, quiz_v3: quiz_v3.slice(0, MOVIMENTO), mais_v3: quiz_v3.length > MOVIMENTO, sem_registro, mais_clientes: totalContas > contas.length });
 }

@@ -14,7 +14,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   const pedido = await prisma.pedido.findUnique({
     where: { id },
-    select: selectPorRole(role),
+    select: { ...selectPorRole(role), ...(role === "ADMIN" ? { criado_em: true, funil: true, erro_geracao: true } : {}) },
   });
 
   if (!pedido) return NextResponse.json({ error: "Pedido não encontrado" }, { status: 404 });
@@ -54,7 +54,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const role = (session.user as any).role ?? "OPERADOR";
   const camposPermitidos =
     role === "ADMIN"
-      ? ["letra", "status", "estilo", "gerou_musica", "link_pagina", "link_basica", "link_audio", "song_id", "data_entrega", "entrega_whatsapp", "entrega_email", "link_mp4", "nome", "telefone", "email"]
+      ? ["letra", "status", "estilo", "estilo2", "gerou_musica", "link_pagina", "link_basica", "link_audio", "song_id", "data_entrega", "entrega_whatsapp", "entrega_email", "link_mp4", "nome", "telefone", "email"]
       : ["letra", "estilo"]; // OPERADOR e PRODUTOR
 
   const update: any = {};
@@ -66,10 +66,22 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "Nenhum campo válido para atualizar" }, { status: 400 });
   }
 
-  const pedido = await prisma.pedido.update({
-    where: { id },
-    data: update,
-  });
+  // Nunca criar estilo2: o preenchimento desse campo distingue o vídeo antigo do estilo extra.
+  if ("estilo2" in update) {
+    if (typeof update.estilo2 !== "string" || !update.estilo2.trim()) {
+      return NextResponse.json({ error: "Informe o estilo extra." }, { status: 400 });
+    }
+    update.estilo2 = update.estilo2.trim();
+  }
+  const where = { id, ...("estilo2" in update ? { estilo2: { not: null }, NOT: { estilo2: "" } } : {}) };
 
-  return NextResponse.json(pedido);
+  try {
+    const pedido = await prisma.pedido.update({ where, data: update, select: selectPorRole(role) });
+    return NextResponse.json(pedido);
+  } catch (e: any) {
+    if (e?.code === "P2025") {
+      return NextResponse.json({ error: "Pedido ou estilo extra não encontrado." }, { status: 404 });
+    }
+    throw e;
+  }
 }

@@ -11,6 +11,11 @@ export const soma = (l: { valor: number }[]) => arred(l.reduce((t, x) => t + x.v
 export const nomeBonito = (v?: string | null) =>
   String(v ?? "").trim().replace(/\s+/g, " ").toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()).slice(0, 60);
 
+// Olhar somente o evento de assinatura/renovação mais recente, como no painel LATAM.
+export function eventoDeTeste(e?: { tipo: string; valor: number; detalhe: string | null }) {
+  return e?.tipo === "assinou" && e.valor === 0 && /gr[aá]tis|trial/i.test(e.detalhe || "");
+}
+
 type Conta = { premium_status: string | null; premium_ate: Date | null };
 /* "vencido" = a conta diz ativa mas o mês pago acabou: a renovação ainda não foi confirmada */
 export const estadoPremium = (c: Conta, agora: Date) =>

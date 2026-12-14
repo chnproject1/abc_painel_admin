@@ -1,0 +1,95 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { wherePlanoEs } from "@/lib/es-resumo";
+import { consultarLibros, estadoConsultado, temLibro } from "@/lib/libro";
+import { uuidDoLink } from "@/lib/presentes";
+import { filtrosDe, novoResumo, registrar } from "@/lib/painel/resumo";
+import { intervalo } from "@/lib/painel/periodo";
+import type { FontePedido } from "@/lib/painel/pedidos";
+
+const LOTE = 1000;
+const inicioAutomacao = new Date("2026-05-16T03:00:00Z");
+const comuns = {
+  id: true, nome: true, status: true, criado_em: true, valor: true, data_entrega: true,
+  entrega_email: true, gerou_musica: true, erro_geracao: true, rastreado: true, estilo2: true,
+  link_pagina: true,
+} as const;
+const es = {
+  ...comuns, funil: true, canal: true, upsell: true, upsell_erro: true, upsell_amount: true,
+  up1_status: true, up2_status: true, ds_status: true, bump1: true, bump1_valor: true, bump2: true,
+  pagina_entrega_email: true, up_entrega_email: true, up_erro_geracao: true,
+  up1_rastreado: true, up2_rastreado: true, ds_rastreado: true, up1_valor: true, up2_valor: true, ds_valor: true,
+  video: { select: {
+    producao: true, atualizado_em: true, entrega_email: true, rastreado: true, envio_confirmacao: true, aberto_em: true,
+  } },
+} as const;
+const br = {
+  ...comuns, bumps: true, bumps_enviados: true, entrega_whatsapp: true, link_audio: true, link_audio2: true,
+  video: { select: {
+    status: true, producao: true, atualizado_em: true, criado_em: true, pago_em: true, opcoes: true,
+    entrega_whatsapp: true, rastreado: true, valor: true,
+  } },
+} as const;
+
+// O livro do app é disponibilizado na página da canção. Consulte só vendas desse produto.
+async function completarLivros(pedidos: FontePedido[]) {
+  const livros = pedidos.filter(p => temLibro(p.upsell));
+  for (let i = 0; i < livros.length; i += 60) {
+    const parte = livros.slice(i, i + 60);
+    const estados = await consultarLibros(parte.map(p => uuidDoLink(p.link_pagina)));
+    for (const p of parte) {
+      const livro = estados[uuidDoLink(p.link_pagina)];
+      p.libro = { estado: estadoConsultado(livro) };
+    }
+  }
+}
+
+export async function GET(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: "Entre novamente para consultar os pedidos." }, { status: 401 });
+  if ((session.user as { role?: string }).role !== "ADMIN") {
+    return NextResponse.json({ error: "Acesso restrito à administração." }, { status: 403 });
+  }
+  const sp = req.nextUrl.searchParams;
+  const regiao = sp.get("regiao");
+  if (regiao !== "es" && regiao !== "br") return NextResponse.json({ error: "Região inválida." }, { status: 400 });
+  const f = filtrosDe(sp);
+  let datas;
+  try {
+    datas = intervalo(regiao, f.periodo, f.desde, f.ate);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Confira as datas." }, { status: 400 });
+  }
+  const q = f.q.trim().replace(/^#/, "");
+  const numero = /^[+(). \d-]+$/.test(q) ? q.replace(/\D/g, "") : "";
+  const contem = { contains: q, mode: "insensitive" as const };
+  // Pedidos antigos do BR continuam acessíveis pela busca e pelo intervalo manual.
+  if (!q && regiao === "br" && f.periodo === "geral") datas = { gte: inicioAutomacao };
+  const data = datas.gte || datas.lt ? { OR: [{ data_pedido: datas }, { data_pedido: null, criado_em: datas }] } : {};
+  const busca = q ? { OR: [
+    { nome: contem }, { email: contem }, { id: contem },
+    ...(numero && regiao === "br" ? [{ telefone: { contains: numero } }] : []),
+  ] } : {};
+  const plano = regiao === "es" ? wherePlanoEs(f.plano) : f.plano ? { plano: f.plano } : {};
+  const where = { AND: [data, busca, plano] };
+
+  const resumo = novoResumo(f.page === 1 && f.view === "todos" && sp.get("filas") === "1");
+  let cursor: string | undefined;
+  do {
+    if (req.signal.aborted) return new NextResponse(null, { status: 499 });
+    const pagina = {
+      take: LOTE,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      orderBy: [{ criado_em: "desc" as const }, { id: "desc" as const }],
+    };
+    const lote: FontePedido[] = regiao === "es"
+      ? await prisma.pedidoEs.findMany({ where, ...pagina, select: es })
+      : await prisma.pedido.findMany({ where, ...pagina, select: br });
+    if (regiao === "es") await completarLivros(lote);
+    for (const p of lote) registrar(resumo, regiao, f, p);
+    cursor = lote.length === LOTE ? lote[lote.length - 1].id : undefined;
+  } while (cursor);
+  return NextResponse.json(resumo, { headers: { "Cache-Control": "private, no-store" } });
+}

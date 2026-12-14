@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
+import Navegacao from "@/components/painel/Navegacao";
 import { useParams, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import Link from "next/link";
+import { LinkPedido, useConsultaPedido } from "@/components/painel/ConsultaPedido";
 import { Card, COR, Linha, Selo, dia, quando, usd, type ContaApp, type LinhaApp } from "@/components/PainelApp";
 
 /* A página de UM cliente do app: a conta, todos os pedidos dele e a assinatura. Só admin.
@@ -44,7 +45,7 @@ function PedidoCard({ p }: { p: PedidoDoCliente }) {
         </div>
         <div className="flex items-center gap-3 shrink-0">
           {p.canal === "premium" ? <span className={selo}>⭐ Premium</span> : <span className="text-sm font-semibold tabular-nums text-gray-800">{usd(p.valor)}</span>}
-          <Link href={`/dashboard/es/pedido/${p.id}`} className="text-sm font-medium rounded-lg px-3 py-1.5 bg-avocado-600 hover:bg-avocado-700 text-white transition-colors whitespace-nowrap">Abrir o pedido ›</Link>
+          <LinkPedido regiao="es" id={p.id} className="text-sm font-medium rounded-lg px-3 py-1.5 bg-avocado-600 hover:bg-avocado-700 text-white transition-colors whitespace-nowrap">Abrir o pedido ›</LinkPedido>
         </div>
       </div>
 
@@ -77,6 +78,7 @@ function PedidoCard({ p }: { p: PedidoDoCliente }) {
 
 export default function ClienteDoApp() {
   const params = useParams();
+  const { revisao } = useConsultaPedido();
   const router = useRouter();
   const { data: session } = useSession();
   const isAdmin = (session?.user as any)?.role === "ADMIN";
@@ -88,29 +90,27 @@ export default function ClienteDoApp() {
   useEffect(() => {
     if (!isAdmin || !email) return;
     let vivo = true;
+    setErro("");
     fetch(`/api/es/app/cliente?email=${encodeURIComponent(email)}`)
       .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "erro " + r.status); return r.json(); })
       .then((d) => { if (vivo) setDados(d); })
       .catch((e) => { if (vivo) setErro(String(e.message || e)); });
     return () => { vivo = false; };
-  }, [email, isAdmin]);
+  }, [email, isAdmin, revisao]);
 
   const c = dados?.cliente;
   const caixa = "bg-white rounded-xl border border-gray-200";
   const titulo = "text-xs font-semibold text-gray-500 uppercase tracking-wide";
   const botao = "text-sm text-gray-500 hover:text-gray-800 font-medium shrink-0";
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200 px-4 sm:px-6 py-4 flex items-center gap-3">
-        <button onClick={() => router.back()} className={botao}>← Voltar</button>
-        <button onClick={() => router.push("/dashboard/app")} className={botao}>⌂ App</button>
-        <div className="flex-1 min-w-0 flex items-center gap-3">
-          <h1 className="text-base font-bold text-gray-900 truncate">{c?.nome || email}</h1>
+    <div>
+      <Navegacao ativa="app" regiao="es" />
+      <main className="pa-apoio pa-app pa-cliente space-y-4">
+        <div className="pa-titulo-linha">
+          <button onClick={() => router.back()} className={botao}>← Voltar</button>
+          <h1 className="text-base font-bold text-gray-900">{c?.nome || email}</h1>
           {c && <Selo c={c} />}
         </div>
-      </header>
-
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6 space-y-4">
         {session && !isAdmin && <p className="text-center text-gray-500 py-8">Só o admin vê o painel do app.</p>}
         {erro && <p className="text-red-600 text-sm">Não deu para carregar: {erro}</p>}
         {isAdmin && !dados && !erro && <p className="text-center text-gray-400 text-sm py-8">Carregando…</p>}

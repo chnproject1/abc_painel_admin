@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import { LinkPedido } from "./painel/ConsultaPedido";
 
 /* O painel do APP (/dashboard/app): só o desenho. Quem busca os dados é a página
    (app/dashboard/app/page.tsx → /api/es/app). Mesmo visual do painel ES.
@@ -10,7 +11,7 @@ export type LinhaApp = { quando: string; email: string; nome?: string | null; ti
 export type ContaApp = {
   email: string; nome: string | null;   // nome = o do cartão; sem ele, a tela mostra o e-mail
   criado_em: string; senha: boolean;
-  premium: "ativo" | "vencido" | "cancelado" | null; premium_ate: string | null;
+  teste?: boolean; premium: "ativo" | "vencido" | "cancelado" | null; premium_ate: string | null;
   plano?: string | null;                // semanal | mensal | trimestral
 };
 export type ClienteApp = ContaApp & { cancoes: number; cancoes_mes: number | null; extras: { video: number; estilo: number; libro: number }; gasto: number };
@@ -40,7 +41,7 @@ export type DadosApp = {
     produtos: { cancion: Produto; video: Produto; estilo: Produto; libro: Produto }; receita_total: number;
     v3: { quiz: number; pendentes: number; compras: number; receita: number; sem_conta: number };   // o quiz V3 (a receita fica fora da receita do app)
   };
-  clientes: ClienteApp[]; movimento: LinhaApp[]; quiz_v3: QuizV3[]; sem_registro: boolean; mais_clientes: boolean;
+  clientes: ClienteApp[]; movimento: LinhaApp[]; quiz_v3: QuizV3[]; sem_registro: boolean; mais_clientes: boolean; mais_v3?: boolean;
 };
 
 export const usd = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -96,6 +97,7 @@ export function Card({ rotulo, valor, sub, cor = COR.total }: { rotulo: string; 
 }
 
 export function Selo({ c }: { c: ContaApp }) {
+  if (c.teste) return <span className="pa-selo" data-selo="pago">Teste grátis</span>;
   if (c.premium === "ativo") return <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-yellow-50 text-yellow-800 whitespace-nowrap">⭐ Premium{c.plano ? ` ${c.plano}` : ""}{c.premium_ate ? ` até ${dia(c.premium_ate)}` : ""}</span>;
   if (c.premium === "vencido") return <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-red-50 text-red-700 whitespace-nowrap">⚠ Renovação pendente{c.premium_ate ? ` desde ${dia(c.premium_ate)}` : ""}</span>;
   if (c.premium === "cancelado") return <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 whitespace-nowrap">Premium cancelado</span>;
@@ -106,8 +108,8 @@ export function Selo({ c }: { c: ContaApp }) {
 export function Linha({ l, comEmail }: { l: LinhaApp; comEmail?: boolean }) {
   const t = TIPO[l.tipo] ?? { rotulo: l.tipo, cor: "bg-gray-100 text-gray-600" };
   return (
-    <div className={`relative flex items-center gap-3 px-4 py-2.5 ${l.pedido_id ? "hover:bg-gray-50" : ""}`}>
-      {l.pedido_id && <Link href={`/dashboard/es/pedido/${l.pedido_id}`} aria-label="Abrir o pedido" className="absolute inset-0" />}
+    <div className={`pa-movimento relative flex items-center gap-3 px-4 py-2.5 ${l.pedido_id ? "hover:bg-gray-50" : ""}`}>
+      {l.pedido_id && <LinkPedido regiao="es" id={l.pedido_id} aria-label="Abrir o pedido" className="absolute inset-0" />}
       <span className="w-[104px] shrink-0 text-xs text-gray-400 tabular-nums whitespace-nowrap">{quando(l.quando).replace(",", "")}</span>
       <div className="flex-1 min-w-0">
         <p className="text-sm text-gray-800 truncate">
@@ -238,7 +240,7 @@ export default function PainelApp({ dados, abaInicial = "clientes" }: { dados: D
         {aba === "clientes" && (
           <div>
             <div className="px-4 py-3 border-b border-gray-100">
-              <input type="text" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pelo nome ou e-mail"
+              <input type="search" aria-label="Buscar pelo nome ou e-mail" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pelo nome ou e-mail"
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-avocado-500" />
             </div>
             {clientes.length === 0 && <p className="text-center text-gray-500 text-sm py-8">Nenhuma conta encontrada.</p>}
@@ -246,7 +248,7 @@ export default function PainelApp({ dados, abaInicial = "clientes" }: { dados: D
               {clientes.map((c) => {
                 const extras = [c.extras.video && `🎬 ${c.extras.video}`, c.extras.estilo && `🎶 ${c.extras.estilo}`, c.extras.libro && `📖 ${c.extras.libro}`].filter(Boolean).join("  ");
                 return (
-                  <Link key={c.email} href={paginaDoCliente(c.email)} className="px-4 py-3 hover:bg-gray-50 flex items-center gap-3">
+                  <Link key={c.email} href={paginaDoCliente(c.email)} className="pa-app-conta px-4 py-3 hover:bg-gray-50 flex items-center gap-3">
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-semibold text-gray-900 truncate">{c.nome || c.email} <Selo c={c} /></p>
                       <p className="text-xs text-gray-500 mt-0.5 truncate">
@@ -297,8 +299,8 @@ export default function PainelApp({ dados, abaInicial = "clientes" }: { dados: D
               {quizV3.map((c) => {
                 const selo = "text-[11px] font-medium px-1.5 py-0.5 rounded ml-2";
                 return (
-                  <div key={c.pedido_id} className="relative flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50">
-                    <Link href={`/dashboard/es/pedido/${c.pedido_id}`} aria-label="Abrir o pedido" className="absolute inset-0" />
+                  <div key={c.pedido_id} className="pa-movimento relative flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50">
+                    {c.pedido_id && <LinkPedido regiao="es" id={c.pedido_id} aria-label="Abrir o pedido" className="absolute inset-0" />}
                     <span className="w-[104px] shrink-0 text-xs text-gray-400 tabular-nums whitespace-nowrap">{quando(c.quando).replace(",", "")}</span>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm text-gray-800 truncate">

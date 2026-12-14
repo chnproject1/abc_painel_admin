@@ -7,7 +7,7 @@ import { librosDe, temLibro, estadoLibro, linkLibro } from "@/lib/libro";
 import { liberacoes } from "@/lib/es-ofertas";
 import { urlPublica } from "@/lib/video";
 import { ehCartoon } from "@/lib/video-es-producao";
-import { arred, soma, nomeBonito, estadoPremium, inicioDoMes } from "@/lib/app-painel";
+import { eventoDeTeste, arred, soma, nomeBonito, estadoPremium, inicioDoMes } from "@/lib/app-painel";
 
 /**
  * A página de um cliente do app (/dashboard/app/cliente/[email]) — só admin.
@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
   let sem_registro = false;
   let ev: { criado_em: Date; tipo: string; valor: number; detalhe: string | null; pedido_id: string | null }[] = [];
   try {
-    ev = await prisma.appEvento.findMany({ where: { email, tipo: { not: "uso_dia" } }, orderBy: { criado_em: "desc" }, take: 1000, select: { criado_em: true, tipo: true, valor: true, detalhe: true, pedido_id: true } });
+    ev = await prisma.appEvento.findMany({ where: { email, tipo: { not: "uso_dia" } }, orderBy: [{ criado_em: "desc" }, { id: "desc" }], take: 1000, select: { criado_em: true, tipo: true, valor: true, detalhe: true, pedido_id: true } });
   } catch (e: any) {
     sem_registro = true;
     console.error("[es/app/cliente] registro indisponível (rodou o SQL da AppEvento?):", e?.message ?? e);
@@ -77,6 +77,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     cliente: {
       email, nome: nomeBonito(pedidos.find((p) => nomeBonito(p.comprador))?.comprador) || null,
+      teste: premium === "ativo" && eventoDeTeste(ev.find(e => e.tipo === "assinou" || e.tipo === "renovou")),
       criado_em: c.criado_em, senha: !!c.senha_hash, premium, premium_ate: c.premium_ate, plano: c.premium_plano,
       assinou_em: assinou?.criado_em ?? null, origem: assinou?.detalhe ?? null,
       cancoes_mes: premium === "ativo" ? pedidos.filter((p) => p.canal === "premium" && p.criado_em >= inicio).length : null,

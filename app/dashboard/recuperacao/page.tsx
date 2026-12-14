@@ -1,8 +1,9 @@
 "use client";
 
 import { useSession } from "next-auth/react";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import Navegacao from "@/components/painel/Navegacao";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 
 /* Visão de recuperação de pedidos: quantas mensagens saíram e quanto cada uma
    trouxe de volta. Página à parte, sem card na visão geral: não há entrega
@@ -12,10 +13,6 @@ import { useEffect, useState } from "react";
      LATAM — 1 e-mail já com desconto (silver US$9, basic US$7), com upsells depois */
 
 type Op = "br" | "es";
-const OPS: { valor: Op; rotulo: string }[] = [
-  { valor: "br", rotulo: "🇧🇷 BR" },
-  { valor: "es", rotulo: "🌎 LATAM" },
-];
 
 type Etapa = { enviadas: number; cliques: number; cliques_sem_pagar: number; compras: number; taxa: number; receita: number; ticket: number };
 type Stats = {
@@ -75,11 +72,15 @@ const dinheiro = (op: Op) => (v: number) =>
   op === "es" ? "US$" + v.toFixed(2) : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 export default function RecuperacaoPage() {
+  return <Suspense fallback={null}><Recuperacao /></Suspense>;
+}
+
+function Recuperacao() {
   const { data: session, status } = useSession();
   const router = useRouter();
   const isAdmin = (session?.user as any)?.role === "ADMIN";
 
-  const [op, setOp] = useState<Op>("br");
+  const op: Op = useSearchParams().get("op") === "es" ? "es" : "br";
   const [periodo, setPeriodo] = useState<Periodo>("hoje");
   const [de, setDe] = useState("");
   const [ate, setAte] = useState("");
@@ -94,18 +95,25 @@ export default function RecuperacaoPage() {
 
   useEffect(() => {
     if (!isAdmin) return;
-    if (periodo === "personalizado" && (!de || !ate)) return;
+    if (periodo === "personalizado" && (!de || !ate || de > ate)) {
+      setStats(null);
+      setCarregando(false);
+      setErro(de && ate ? "Confira o início e o fim do período." : "");
+      return;
+    }
+    const controle = new AbortController();
     const q = intervalo(periodo, de, ate);
     const qs = new URLSearchParams();
     qs.set("op", op);
     if (q.desde) qs.set("desde", q.desde);
     if (q.ate) qs.set("ate", q.ate);
     setCarregando(true); setErro(""); setStats(null);
-    fetch(`/api/recuperacao/stats?${qs}`)
+    fetch(`/api/recuperacao/stats?${qs}`, { signal: controle.signal })
       .then(async r => { if (!r.ok) throw new Error((await r.json()).error || `HTTP ${r.status}`); return r.json(); })
-      .then(setStats)
-      .catch(e => setErro(e.message))
-      .finally(() => setCarregando(false));
+      .then(d => { if (!controle.signal.aborted) setStats(d); })
+      .catch(e => { if (!controle.signal.aborted) setErro(e.message); })
+      .finally(() => { if (!controle.signal.aborted) setCarregando(false); });
+    return () => controle.abort();
   }, [isAdmin, op, periodo, de, ate]);
 
   if (status === "loading" || !isAdmin) return null;
@@ -116,23 +124,11 @@ export default function RecuperacaoPage() {
   const es = op === "es";
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200 px-4 sm:px-6 py-4 flex items-center gap-3">
-        <button onClick={() => router.push("/dashboard")} className="text-sm text-gray-500 hover:text-gray-800 font-medium shrink-0">
-          ⌂ Início
-        </button>
-        <h1 className="text-base font-bold text-gray-900">Recuperação de pedidos</h1>
-        <div className="ml-auto flex rounded-lg border border-gray-200 overflow-hidden">
-          {OPS.map(o => (
-            <button key={o.valor} onClick={() => setOp(o.valor)}
-                    className={`px-3 py-1.5 text-sm font-medium ${op === o.valor ? "bg-gray-900 text-white" : "bg-white text-gray-600 hover:bg-gray-50"}`}>
-              {o.rotulo}
-            </button>
-          ))}
-        </div>
-      </header>
-
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div>
+      <Navegacao ativa="recuperar" regiao={op}
+        aoTrocar={pais => router.replace("/dashboard/recuperacao?op=" + pais)} />
+      <main className="pa-apoio pa-rec space-y-4">
+        <h1>Recuperação</h1>
 
         {/* Período, no estilo da UTMify */}
         <div className="bg-white rounded-xl border border-gray-200 px-4 sm:px-6 py-4 flex flex-wrap items-end gap-4">
@@ -151,10 +147,12 @@ export default function RecuperacaoPage() {
                 <input type="date" value={ate} onChange={ev => setAte(ev.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 text-sm" /></label>
             </>
           )}
-          <span className="text-xs text-gray-400 ml-auto">{carregando ? "Carregando..." : "Conta pela data do pedido original"}</span>
+          <span className="text-xs text-gray-400 ml-auto">{carregando ? "Carregando..." : "Data do pedido original · Brasília"}</span>
         </div>
 
-        <div className="bg-white rounded-xl border border-gray-200 px-4 sm:px-6 py-4 text-sm text-gray-600 space-y-1">
+        <details className="pa-mais">
+          <summary>Como funciona a recuperação {es ? "ES" : "BR"}?</summary>
+          <div className="px-4 py-3 text-sm text-gray-600 space-y-1">
           {es ? (
             <>
               <p><b className="text-gray-800">LATAM:</b> 1 e-mail (Resend) para pedidos <b>pendentes há mais de 30 min</b> (até 7 dias), uma vez só. Quem pagou depois com o mesmo e-mail não recebe.</p>
@@ -168,7 +166,8 @@ export default function RecuperacaoPage() {
               <p>O link <code>/recuperar/?p=&lt;pedido&gt;</code> gera um PIX novo; o pedido original vira "recuperado" quando o novo é pago.</p>
             </>
           )}
-        </div>
+          </div>
+        </details>
 
         {erro && <p className="text-sm text-red-600">{erro}</p>}
 
@@ -208,13 +207,13 @@ export default function RecuperacaoPage() {
                   </>
                 )}
                 <tr className="bg-gray-50 font-semibold">
-                  <td className="px-4 py-3">Total</td>
-                  <td className="px-4 py-3 text-right">{e.m1.enviadas + e.m2.enviadas}</td>
-                  <td className="px-4 py-3 text-right">{e.m1.cliques + e.m2.cliques}</td>
-                  <td className="px-4 py-3 text-right">{e.m1.compras + e.m2.compras}</td>
-                  <td className="px-4 py-3 text-right">{r ? pct(r.taxa) : "—"}</td>
-                  <td className="px-4 py-3 text-right">{brl(e.m1.receita + e.m2.receita)}</td>
-                  <td className="px-4 py-3 text-right">—</td>
+                  <td data-label="Etapa" className="px-4 py-3">Total</td>
+                  <td data-label="Enviadas" className="px-4 py-3 text-right">{e.m1.enviadas + e.m2.enviadas}</td>
+                  <td data-label="Abriram o link" className="px-4 py-3 text-right">{e.m1.cliques + e.m2.cliques}</td>
+                  <td data-label="Compras" className="px-4 py-3 text-right">{e.m1.compras + e.m2.compras}</td>
+                  <td data-label="Taxa" className="px-4 py-3 text-right">{r ? pct(r.taxa) : "—"}</td>
+                  <td data-label="Receita" className="px-4 py-3 text-right">{brl(e.m1.receita + e.m2.receita)}</td>
+                  <td data-label="Ticket" className="px-4 py-3 text-right">—</td>
                 </tr>
               </tbody>
             </table>
@@ -244,11 +243,11 @@ export default function RecuperacaoPage() {
                   const d = stats.motivos![m.key] ?? { escolheram: 0, recuperados: 0 };
                   return (
                     <tr key={m.key} className={d.escolheram ? "" : "text-gray-400"}>
-                      <td className="px-4 py-3 font-medium">{m.rotulo}</td>
-                      <td className="px-4 py-3 text-xs text-gray-500">{m.acao}</td>
-                      <td className="px-4 py-3 text-right">{d.escolheram}</td>
-                      <td className="px-4 py-3 text-right">{d.recuperados}</td>
-                      <td className="px-4 py-3 text-right font-semibold text-avocado-700">{d.escolheram ? pct(d.recuperados / d.escolheram) : "—"}</td>
+                      <td data-label="Motivo" className="px-4 py-3 font-medium">{m.rotulo}</td>
+                      <td data-label="Ação" className="px-4 py-3 text-xs text-gray-500">{m.acao}</td>
+                      <td data-label="Escolheram" className="px-4 py-3 text-right">{d.escolheram}</td>
+                      <td data-label="Pagaram" className="px-4 py-3 text-right">{d.recuperados}</td>
+                      <td data-label="Taxa" className="px-4 py-3 text-right font-semibold text-avocado-700">{d.escolheram ? pct(d.recuperados / d.escolheram) : "—"}</td>
                     </tr>
                   );
                 })}
@@ -274,13 +273,13 @@ function Card({ rotulo, valor, nota, cor }: { rotulo: string; valor: string; not
 function LinhaEtapa({ nome, sub, d, brl }: { nome: string; sub: string; d: Etapa; brl: (v: number) => string }) {
   return (
     <tr>
-      <td className="px-4 py-3"><span className="font-medium text-gray-900">{nome}</span><span className="block text-xs text-gray-400">{sub}</span></td>
-      <td className="px-4 py-3 text-right">{d.enviadas}</td>
-      <td className="px-4 py-3 text-right">{d.cliques}{d.cliques_sem_pagar ? <span className="text-gray-400"> ({d.cliques_sem_pagar} sem pagar)</span> : null}</td>
-      <td className="px-4 py-3 text-right font-medium">{d.compras}</td>
-      <td className="px-4 py-3 text-right font-semibold text-avocado-700">{pct(d.taxa)}</td>
-      <td className="px-4 py-3 text-right">{brl(d.receita)}</td>
-      <td className="px-4 py-3 text-right text-gray-500">{d.compras ? brl(d.ticket) : "—"}</td>
+      <td data-label="Etapa" className="px-4 py-3"><span className="font-medium text-gray-900">{nome}</span><span className="block text-xs text-gray-400">{sub}</span></td>
+      <td data-label="Enviadas" className="px-4 py-3 text-right">{d.enviadas}</td>
+      <td data-label="Abriram o link" className="px-4 py-3 text-right">{d.cliques}{d.cliques_sem_pagar ? <span className="text-gray-400"> ({d.cliques_sem_pagar} sem pagar)</span> : null}</td>
+      <td data-label="Compras" className="px-4 py-3 text-right font-medium">{d.compras}</td>
+      <td data-label="Taxa" className="px-4 py-3 text-right font-semibold text-avocado-700">{pct(d.taxa)}</td>
+      <td data-label="Receita" className="px-4 py-3 text-right">{brl(d.receita)}</td>
+      <td data-label="Ticket" className="px-4 py-3 text-right text-gray-500">{d.compras ? brl(d.ticket) : "—"}</td>
     </tr>
   );
 }

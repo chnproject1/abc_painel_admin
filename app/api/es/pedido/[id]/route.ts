@@ -7,7 +7,7 @@ import { linkFotosEs, linkVerVideoEs, urlPublica } from "@/lib/video";
 import { ehCartoon, versaoDoVideo } from "@/lib/video-es-producao";
 import { ofertasPorProduto, liberacoes } from "@/lib/es-ofertas";
 import { uuidDoLink } from "@/lib/presentes";
-import { LIBRO_PRODUTO, temLibro, librosDe, estadoLibro, linkLibro } from "@/lib/libro";
+import { LIBRO_PRODUTO, temLibro, consultarLibros, estadoConsultado, linkLibro } from "@/lib/libro";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await getServerSession(authOptions);
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   const pedido = await prisma.pedidoEs.findUnique({
     where: { id },
-    select: selectPorRoleUs(role),
+    select: { ...selectPorRoleUs(role), ...(role === "ADMIN" ? { criado_em: true } : {}) },
   });
 
   if (!pedido) return NextResponse.json({ error: "Pedido não encontrado" }, { status: 404 });
@@ -51,11 +51,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
      valor = o da venda, na mesma posição da lista `upsell` (0 = pedido por assinante do abcPremium). */
   let libro = null;
   if (bruto && temLibro(bruto.upsell)) {
-    const uuid = uuidDoLink(bruto.link_pagina), l = uuid ? (await librosDe([uuid]))[uuid] : null;
+    const uuid = uuidDoLink(bruto.link_pagina), l = uuid ? (await consultarLibros([uuid]))[uuid] : undefined;
+    const estado = estadoConsultado(l);
     const pos = String(bruto.upsell ?? "").split(",").map((x) => x.trim()).indexOf(LIBRO_PRODUTO);
     libro = {
-      estado: l ? estadoLibro(l) : "fotos", fotos_qtd: l?.fotos.length ?? 0, textos_qtd: l?.textos.length ?? 0,
-      link: l && estadoLibro(l) === "pronto" ? linkLibro(bruto.link_pagina ?? "", uuid) : "",
+      estado, fotos_qtd: l?.fotos.length ?? 0, textos_qtd: l?.textos.length ?? 0,
+      link: estado === "pronto" ? linkLibro(bruto.link_pagina ?? "", uuid) : "",
       valor: Number(String(bruto.upsell_amount ?? "").split(",")[pos]) || 0,
     };
   }
@@ -93,7 +94,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const camposPermitidos =
     role === "ADMIN"
       ? [
-          "letra", "estilo", "idioma", "status", "nome", "email",
+          "letra", "estilo", "estilo2", "idioma", "status", "nome", "email",
           "gerou_musica", "erro_geracao", "song_id",
           "link_pagina", "link_basica", "link_audio", "link_mp4",
           "data_entrega", "entrega_email",
@@ -113,12 +114,21 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "Nenhum campo válido para atualizar" }, { status: 400 });
   }
 
+  // Nunca criar estilo2: o preenchimento desse campo distingue o vídeo antigo do estilo extra.
+  if ("estilo2" in update) {
+    if (typeof update.estilo2 !== "string" || !update.estilo2.trim()) {
+      return NextResponse.json({ error: "Informe o estilo extra." }, { status: 400 });
+    }
+    update.estilo2 = update.estilo2.trim();
+  }
+  const where = { id, ...("estilo2" in update ? { estilo2: { not: null }, NOT: { estilo2: "" } } : {}) };
+
   try {
-    const pedido = await prisma.pedidoEs.update({ where: { id }, data: update });
+    const pedido = await prisma.pedidoEs.update({ where, data: update, select: selectPorRoleUs(role) });
     return NextResponse.json(pedido);
   } catch (e: any) {
     if (e?.code === "P2025") {
-      return NextResponse.json({ error: "Pedido não encontrado" }, { status: 404 });
+      return NextResponse.json({ error: "Pedido ou estilo extra não encontrado." }, { status: 404 });
     }
     throw e;
   }

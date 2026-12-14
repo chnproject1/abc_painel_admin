@@ -1,6 +1,8 @@
 "use client";
 
-import Link from "next/link";
+import Navegacao from "@/components/painel/Navegacao";
+import Icone from "@/components/painel/Icone";
+import { LinkPedido, useConsultaPedido } from "@/components/painel/ConsultaPedido";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -12,12 +14,9 @@ import { useEffect, useState } from "react";
 type Cor = "vermelho" | "branco" | "amarelo" | "verde";
 type Cancelado = { id: string; nome: string; email: string; atualizado_em: string; reenvio_cancelado_em: string | null; cor: Cor };
 
-const LINHA: Record<Cor, string> = { vermelho: "bg-red-50", branco: "", amarelo: "bg-yellow-50", verde: "bg-avocado-50" };
-const SITUACAO: Record<Cor, { texto: string; classe: string }> = {
-  vermelho: { texto: "Voltou de novo: achar outro contato", classe: "text-red-700" },
-  branco:   { texto: "Não reenviado", classe: "text-gray-400" },
-  amarelo:  { texto: "Enviando…", classe: "text-yellow-800" },
-  verde:    { texto: "✓ Entregue", classe: "text-avocado-700" },
+const situacao = {
+  vermelho: ["E-mail voltou", "erro"], branco: ["Não reenviado", "pendente"],
+  amarelo: ["Enviando", "pendente"], verde: ["Entregue", "enviado"],
 };
 
 const dataBR = (d: string | null) =>
@@ -26,12 +25,16 @@ const dataBR = (d: string | null) =>
 export default function CanceladosPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
+  const { aberto } = useConsultaPedido();
   const isAdmin = (session?.user as any)?.role === "ADMIN";
 
   const [pedidos, setPedidos] = useState<Cancelado[] | null>(null);
   const [emails, setEmails] = useState<Record<string, string>>({});
   const [enviando, setEnviando] = useState<string | null>(null);
   const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const [busca, setBusca] = useState("");
+  const [grupo, filtrar] = useState<"corrigir" | "reenviados" | "">("");
+  const [erro, setErro] = useState("");
 
   useEffect(() => {
     if (status === "unauthenticated") router.push("/login");
@@ -39,107 +42,108 @@ export default function CanceladosPage() {
   }, [status, isAdmin, router]);
 
   async function carregar() {
-    const r = await fetch("/api/es/cancelados");
-    const j = await r.json();
-    setPedidos(j.pedidos ?? []);
-    setEmails(Object.fromEntries((j.pedidos ?? []).map((p: Cancelado) => [p.id, p.email.split("?")[0]])));
+    try {
+      const r = await fetch("/api/es/cancelados", { cache: "no-store" });
+      if (!r.ok) throw new Error();
+      const j = await r.json();
+      setPedidos(j.pedidos ?? []);
+      setErro("");
+    } catch { setErro("Não foi possível atualizar a lista."); }
   }
   // atualiza sozinho: amarelo vira verde (entregue) ou vermelho (voltou de novo)
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!isAdmin || aberto) return;
     carregar();
     const t = setInterval(carregar, 30000);
     return () => clearInterval(t);
-  }, [isAdmin]);
+  }, [isAdmin, aberto]);
 
   async function reenviar(p: Cancelado) {
+    const email = (emails[p.id] ?? p.email.split("?")[0]).trim();
+    if (!confirm("Salvar e reenviar o pedido de " + p.nome + " para " + email + "?")) return;
     setEnviando(p.id); setAviso(null);
     try {
       const r = await fetch("/api/es/cancelados", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: p.id, email: emails[p.id] }),
+        body: JSON.stringify({ id: p.id, email }),
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || "Erro ao salvar");
-      const t = await fetch("/api/es/trigger/" + p.id, {
+      setEmails(anteriores => {
+        const restantes = { ...anteriores };
+        delete restantes[p.id];
+        return restantes;
+      });
+      const t = await fetch("/api/es/trigger/" + encodeURIComponent(p.id), {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tipo: "envio_smtp" }),
       });
-      if (!t.ok) throw new Error("E-mail salvo e pedido voltou pra pago, mas o envio falhou: use o botão no pedido.");
-      setAviso({ tipo: "ok", texto: `${p.nome}: enviado para ${j.email}.` });
-      await carregar();
+      if (!t.ok) throw new Error("O e-mail foi salvo e o pedido voltou para pago. O envio falhou. Tente novamente na ficha.");
+      setAviso({ tipo: "ok", texto: `${p.nome} · envio solicitado para ${j.email}.` });
+
     } catch (e: any) {
       setAviso({ tipo: "erro", texto: e.message });
     } finally {
+      await carregar();
       setEnviando(null);
     }
   }
 
   if (status === "loading" || !isAdmin) return null;
 
-  return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200 px-4 sm:px-6 py-4 flex items-center gap-3">
-        <button onClick={() => router.push("/dashboard/es")} className="text-sm text-gray-500 hover:text-gray-800 font-medium shrink-0">
-          ⌂ Início
+  const termo = busca.trim().toLowerCase().replace(/^#/, "");
+  const resultados = pedidos?.filter(p => [p.nome, p.email, p.id].some(v => v.toLowerCase().includes(termo)));
+  const corrigir = resultados?.filter(p => p.cor === "branco" || p.cor === "vermelho");
+  const reenviados = resultados?.filter(p => p.cor === "amarelo" || p.cor === "verde");
+  const lista = grupo === "corrigir" ? corrigir : grupo === "reenviados" ? reenviados : resultados;
+
+  return <div>
+    <Navegacao ativa="cancelar" regiao="es" />
+    <main className="pa-apoio space-y-4">
+      <h1>Cancelados</h1>
+      <p className="pa-aux">E-mails de entrega que voltaram. Abra um pedido para corrigir o endereço e reenviar pelo suporte.</p>
+      <label className="pa-busca">
+        <Icone nome="lupa" />
+        <input type="search" aria-label="Buscar cancelados" placeholder="Nome, e-mail ou pedido"
+          value={busca} onChange={e => setBusca(e.target.value)} />
+      </label>
+      <div className="pa-rapidos" role="group" aria-label="Situação do e-mail">
+        <button data-cor="erro" aria-pressed={grupo === "corrigir"}
+          onClick={() => filtrar(grupo === "corrigir" ? "" : "corrigir")}>
+          <strong>{corrigir?.length ?? "–"}</strong>A corrigir
         </button>
-        <h1 className="text-base font-bold text-gray-900">Cancelados — e-mail inválido</h1>
-      </header>
-
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-4">
-        <p className="text-sm text-gray-600">
-          Pedidos pagos cujo e-mail de entrega voltou (endereço inexistente). Corrija o e-mail e clique em
-          <b> Salvar e reenviar</b>: o pedido volta para pago e a entrega sai pelo e-mail de suporte.
-          <span className="block text-xs text-gray-400 mt-1">🟡 enviando · 🟢 entregue (sai da lista 24 h depois) · 🔴 o e-mail voltou de novo. Atualiza sozinho a cada 30 s.</span>
-        </p>
-
-        {aviso && <p className={`text-sm ${aviso.tipo === "ok" ? "text-avocado-700" : "text-red-600"}`}>{aviso.texto}</p>}
-
-        <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">
-          {pedidos === null ? (
-            <p className="text-sm text-gray-400 px-4 py-6">Carregando...</p>
-          ) : pedidos.length === 0 ? (
-            <p className="text-sm text-avocado-700 px-4 py-6">✓ Nenhum pedido pago cancelado.</p>
-          ) : (
-            <table className="w-full text-sm">
-              <thead className="bg-gray-50 text-xs text-gray-500 uppercase">
-                <tr>
-                  <th className="text-left px-4 py-3">Atualizado em</th>
-                  <th className="text-left px-4 py-3">Cliente</th>
-                  <th className="text-left px-4 py-3">E-mail</th>
-                  <th className="text-left px-4 py-3">Situação</th>
-                  <th className="px-4 py-3"></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {pedidos.map((p) => (
-                  <tr key={p.id} className={LINHA[p.cor]}>
-                    <td className="px-4 py-3 whitespace-nowrap text-gray-500">{dataBR(p.atualizado_em)}</td>
-                    <td className="px-4 py-3">
-                      <Link href={`/dashboard/es/pedido/${p.id}`} className="font-medium text-gray-900 hover:underline">{p.nome}</Link>
-                      <span className="block text-xs text-gray-400 font-mono">{p.id}</span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <input value={emails[p.id] ?? ""} onChange={(e) => setEmails((m) => ({ ...m, [p.id]: e.target.value }))}
-                             className="w-full min-w-[220px] border border-gray-300 rounded-lg px-2 py-1.5 text-sm font-mono" />
-                    </td>
-                    <td className={`px-4 py-3 text-xs font-medium whitespace-nowrap ${SITUACAO[p.cor].classe}`}>
-                      {SITUACAO[p.cor].texto}
-                      {p.reenvio_cancelado_em && <span className="block font-normal text-gray-400">reenviado {dataBR(p.reenvio_cancelado_em)}</span>}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button onClick={() => reenviar(p)} disabled={enviando !== null}
-                              className="px-3 py-1.5 rounded-lg bg-gray-900 text-white text-sm font-medium whitespace-nowrap disabled:opacity-50">
-                        {enviando === p.id ? "Enviando..." : p.cor === "branco" ? "Salvar e reenviar" : "Reenviar de novo"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </main>
-    </div>
-  );
+        <button data-cor="enviados" aria-pressed={grupo === "reenviados"}
+          onClick={() => filtrar(grupo === "reenviados" ? "" : "reenviados")}>
+          <strong>{reenviados?.length ?? "–"}</strong>Reenviados
+        </button>
+      </div>
+      {aviso && <p role={aviso.tipo === "ok" ? "status" : "alert"} className="pa-ok">{aviso.texto}</p>}
+      {erro && <p role="alert">{erro}</p>}
+      {lista?.length ? <div className="pa-lista pa-cancelados">
+        {lista.map(p => <details key={p.id}>
+          <summary className="pa-linha">
+            <span>{p.nome}</span>
+            <span className="pa-selo" data-selo={situacao[p.cor][1]}>{situacao[p.cor][0]}</span>
+          </summary>
+          <form className="pa-form" onSubmit={e => { e.preventDefault(); reenviar(p); }}>
+            <div className="pa-titulo-linha">
+              <span>Atualizado em {dataBR(p.atualizado_em)}</span>
+              {p.reenvio_cancelado_em && <span>Último reenvio em {dataBR(p.reenvio_cancelado_em)}</span>}
+            </div>
+            <label>E-mail de entrega
+              <input type="email" required disabled={!!enviando} value={emails[p.id] ?? p.email.split("?")[0]}
+                onChange={e => { const valor = e.target.value; setEmails(m => ({ ...m, [p.id]: valor })); }} />
+            </label>
+            <div className="pa-botoes">
+              <LinkPedido regiao="es" id={p.id} className="pa-btn">Ver pedido</LinkPedido>
+              <button type="submit" disabled={!!enviando} className="pa-btn pa-primario">
+                {enviando === p.id ? "Enviando…" : "Salvar e reenviar"}
+              </button>
+            </div>
+          </form>
+        </details>)}
+      </div> : !erro && <p className="pa-vazio">{pedidos ? "Nenhum pedido encontrado." : "Carregando…"}</p>}
+      <p className="pa-aux">Atualização a cada 30 segundos. Os pedidos entregues saem da lista depois de 24 horas.</p>
+    </main>
+  </div>;
 }
