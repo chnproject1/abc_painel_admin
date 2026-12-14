@@ -5,6 +5,7 @@ import { Providers } from "./providers";
 export const metadata: Metadata = {
   title: "abcMusic — Admin",
   description: "Portal administrativo abcMusic",
+  appleWebApp: { title: "Admin" },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
