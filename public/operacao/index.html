@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#09090e">
+<title>abcMusic · Operação LATAM</title>
+<link rel="icon" href="/operacao/marca.svg">
+<link rel="preload" as="font" type="font/woff2" href="/operacao/geist.woff2" crossorigin>
+<link rel="stylesheet" href="/operacao/painel.css">
+<script type="module" src="/operacao/painel.mjs"></script>
+</head>
+<body>
+<header><div class="wrap topo">
+<a href="#macro" class="marca" aria-label="abcMusic LATAM"><img src="/operacao/marca.svg" width="34" height="34" alt="">abcMusic <span>LATAM</span></a>
+<nav aria-label="Visões da operação">
+<a href="#macro" data-tab="macro"><i data-i="grid"></i>Macro</a>
+<a href="#funil" data-tab="funil"><i data-i="funil"></i>Funil</a>
+<a href="#app" data-tab="app"><i data-i="app"></i>Aplicativo</a>
+</nav>
+<div class="controles"><span id="sync" role="status">Consultando</span>
+<button class="iconbtn" data-action="atualizar" title="Atualizar dados do admin" aria-label="Atualizar dados do admin"><i data-i="refresh"></i></button>
+<button class="iconbtn" data-action="fontes" title="Fontes e atualizações" aria-label="Fontes e atualizações"><i data-i="database"></i></button>
+</div></div></header>
+<main class="wrap">
+<div class="bar">
+<h1 id="titulo">Visão geral</h1>
+<div class="tool">
+<div class="switch" id="rapidos">
+<button data-range="hoje">Hoje</button><button data-range="7">7 dias</button><button data-range="30">30 dias</button>
+</div>
+<button class="btn" id="periodo" data-action="periodo" aria-haspopup="dialog"><i data-i="calendar"></i><span id="data">Período</span><i data-i="down"></i></button>
+<button class="btn download" data-action="exportar" title="Exportar CSV" aria-label="Exportar CSV"><i data-i="export"></i></button>
+</div>
+</div>
+<div id="alerta" role="alert"></div>
+<div id="view"><div class="loading"><span></span>Consultando a operação…</div></div>
+<footer><span>abcMusic · LATAM <span class="ponto">/</span> USD <span class="ponto">/</span> Horário de Brasília</span><button data-action="fontes">Fontes e critérios <i data-i="info"></i></button></footer>
+</main>
+<dialog id="modal" aria-labelledby="md-title"><div class="modal-head"><h2 id="md-title"></h2><button class="iconbtn" data-action="fechar" aria-label="Fechar"><i data-i="close"></i></button></div><div id="conteudo"></div></dialog>
+<div id="toast" role="status"></div>
+<noscript>Ative o JavaScript para ver os indicadores.</noscript>
+</body></html>
