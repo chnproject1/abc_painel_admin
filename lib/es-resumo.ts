@@ -1,4 +1,5 @@
 import { VIDEO_TRAVADO_MIN_ES } from "@/lib/video-estado";
+import { intervalo } from "@/lib/painel/periodo";
 
 /*
   Resumo da operação ES (LATAM) — as regras de cada número da visão geral do
@@ -146,14 +147,19 @@ export const ROTULO_FILTRO_ES: Record<string, string> = {
 /** Filtro de data e plano da tela (os mesmos da lista), aplicado aos dois blocos. */
 export function baseDoPeriodo(p: { data?: string | null; desde?: string | null; ate?: string | null; plano?: string | null }): Where {
   const base: Where = {};
-  if (p.data) {
-    // Dia no fuso de Nova York, igual à lista (/api/es/pedidos)
-    base.data_pedido = { gte: new Date(`${p.data}T00:00:00-04:00`), lte: new Date(`${p.data}T23:59:59.999-04:00`) };
-  } else if (p.desde || p.ate) {
-    const r: Record<string, Date> = {};
-    if (p.desde) r.gte = new Date(p.desde);
-    if (p.ate)   r.lte = new Date(p.ate);
-    base.data_pedido = r;
+  if (p.data || p.desde || p.ate) {
+    // Os filtros civis seguem Brasília. Preserve instantes ISO que já incluem fuso.
+    const inicio = p.data || p.desde || "";
+    const fim = p.data || p.ate || "";
+    const comFuso = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+    const de = comFuso.test(inicio) ? "" : inicio;
+    const ate = comFuso.test(fim) ? "" : fim;
+    const datas: { gte?: Date; lt?: Date; lte?: Date } = de || ate
+      ? intervalo("es", "intervalo", de, ate) : {};
+    if (inicio && !de) datas.gte = new Date(inicio);
+    if (fim && !ate) datas.lte = new Date(fim);
+    if (Object.values(datas).some(d => d && !Number.isFinite(d.getTime()))) throw new Error("Data inválida.");
+    base.data_pedido = datas;
   }
   Object.assign(base, wherePlanoEs(p.plano));
   return base;

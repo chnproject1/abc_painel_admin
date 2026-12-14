@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { WHERE_VIDEO_LIBERADO, WHERE_SEM_RASTREIO } from "@/lib/es-ofertas";
-import { FILTROS_ES, wherePlanoEs } from "@/lib/es-resumo";
+import { FILTROS_ES, baseDoPeriodo } from "@/lib/es-resumo";
 import { VIDEO_TRAVADO_MIN_ES } from "@/lib/video-estado";
 
 const LIMIT = 50;
@@ -105,20 +105,11 @@ export async function GET(req: NextRequest) {
       break;
   }
 
-  if (dataParam) {
-    // Dia interpretado no fuso de Nova York (operação ES (LATAM))
-    where.data_pedido = {
-      gte: new Date(`${dataParam}T00:00:00-04:00`),
-      lte: new Date(`${dataParam}T23:59:59.999-04:00`),
-    };
-  } else if (desdeParam || ateParam) {
-    const range: Record<string, Date> = {};
-    if (desdeParam) range.gte = new Date(desdeParam);
-    if (ateParam)   range.lte = new Date(ateParam);
-    where.data_pedido = range;
+  try {
+    Object.assign(where, baseDoPeriodo({ data: dataParam, desde: desdeParam, ate: ateParam, plano: planoParam }));
+  } catch {
+    return NextResponse.json({ error: "Confira o período escolhido." }, { status: 400 });
   }
-
-  Object.assign(where, wherePlanoEs(planoParam));   // plano ou canal (quiz | app | premium)
 
   const [pedidos, total] = await Promise.all([
     prisma.pedidoEs.findMany({

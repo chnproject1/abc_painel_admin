@@ -1,11 +1,30 @@
-import type { Regiao } from "./pedidos";
+import type { DataPedido, Regiao } from "./pedidos";
 
 export const periodos = {
   hoje: "Hoje", ontem: "Ontem", semana: "Últimos 7 dias", geral: "Geral", intervalo: "Personalizado",
 } as const;
 export type Periodo = keyof typeof periodos;
-export const fusos = { es: "America/New_York", br: "America/Sao_Paulo" };
-export const cidades = { es: "Nova York", br: "Brasília" };
+// A equipe trabalha pelo relógio de Brasília, inclusive na operação ES.
+const brasilia = { fuso: "America/Sao_Paulo", cidade: "Brasília" } as const;
+export const fusos = { es: brasilia.fuso, br: brasilia.fuso };
+export const cidades = { es: brasilia.cidade, br: brasilia.cidade };
+
+const formatoCurto = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: brasilia.fuso,
+});
+const formatoCompleto = new Intl.DateTimeFormat("pt-BR", {
+  dateStyle: "short", timeStyle: "short", timeZone: brasilia.fuso,
+});
+const formatoDia = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: brasilia.fuso });
+
+function formatar(d: DataPedido | undefined, formato: Intl.DateTimeFormat) {
+  if (!d) return "";
+  const data = new Date(d);
+  return Number.isFinite(data.getTime()) ? formato.format(data) : "";
+}
+export const dataHora = (d?: DataPedido) => formatar(d, formatoCurto).replace(",", " ·");
+export const dataHoraCompleta = (d?: DataPedido) => formatar(d, formatoCompleto);
+export const dataPainel = (d?: DataPedido) => formatar(d, formatoDia);
 
 function local(data: Date, regiao: Regiao) {
   const partes = new Intl.DateTimeFormat("en-GB", {
@@ -26,7 +45,7 @@ function somarDias(data: string, dias: number) {
   return d.toISOString().slice(0, 10);
 }
 
-// Converte uma hora civil do painel em instante. O offset de NY muda ao longo do ano.
+// Converte a hora civil do filtro em instante, independentemente do fuso do servidor.
 function instante(input: string, regiao: Regiao) {
   const alvo = Date.parse(input + ":00Z");
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(input) || !Number.isFinite(alvo)) throw new Error("Data inválida.");

@@ -5,7 +5,7 @@ import Navegacao from "@/components/painel/Navegacao";
 import Icone from "@/components/painel/Icone";
 import Contas from "@/components/painel/Contas";
 import { useConsultaPedido } from "@/components/painel/ConsultaPedido";
-import { hoje as diaOperacao } from "@/lib/painel/periodo";
+import { cidades, hoje as diaOperacao } from "@/lib/painel/periodo";
 import PainelApp, { type DadosApp } from "@/components/PainelApp";
 
 /* Painel do APP (abcmusic-app): contas, abcPremium, canções e extras pedidos
@@ -60,7 +60,7 @@ export default function DashboardApp() {
         {isAdmin && (
           <>
             {periodoAberto && <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-5">
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Período · Nova York</p>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Período · {cidades.es}</p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="flex flex-col gap-1">
                   <label className="text-xs text-gray-400">De</label>

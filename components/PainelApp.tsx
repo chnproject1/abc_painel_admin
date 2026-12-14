@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { dataHoraCompleta, dataPainel } from "@/lib/painel/periodo";
 import Link from "next/link";
 import { LinkPedido } from "./painel/ConsultaPedido";
 
@@ -45,8 +46,8 @@ export type DadosApp = {
 };
 
 export const usd = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD" });
-export const quando = (d: string) => new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
-export const dia = (d: string) => new Date(d).toLocaleDateString("pt-BR");
+export const quando = dataHoraCompleta;
+export const dia = dataPainel;
 
 export const TIPO: Record<string, { rotulo: string; cor: string }> = {
   assinou:         { rotulo: "⭐ Assinou o Premium",   cor: "bg-avocado-100 text-avocado-700" },

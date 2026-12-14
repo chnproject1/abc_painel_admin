@@ -1,10 +1,10 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { acaoRapida, lerPedido, rotulos, type OperacaoRapida, type FontePedido, type Regiao } from "@/lib/painel/pedidos";
-import { cidades } from "@/lib/painel/periodo";
+import { cidades, dataHora, dataPainel } from "@/lib/painel/periodo";
 import { iniciais } from "./Navegacao";
 import { dinheiro } from "./Relatorios";
-import { dataHora, Envios, Historico } from "./Envios";
+import { Envios, Historico } from "./Envios";
 import { urlPedido, type PropsPedido } from "./usePedido";
 import Icone, { type NomeIcone } from "./Icone";
 
@@ -159,10 +159,10 @@ export default function FichaPedido({ regiao, pedido: p, admin, produtor, atuali
           <dl className="pa-dados">
             <div><dt>País</dt><dd>{p.pais || (regiao === "br" ? "Brasil" : "Não informado")}</dd></div>
             <div><dt>Origem</dt><dd>{[origem, p.plano].filter(Boolean).join(" · ")}</dd></div>
-            {p.data_pedido && <div><dt>Pedido · {cidades[regiao]}</dt><dd>{dataHora(p.data_pedido, regiao)}</dd></div>}
+            {p.data_pedido && <div><dt>Pedido · {cidades[regiao]}</dt><dd>{dataHora(p.data_pedido)}</dd></div>}
             {admin && leitura.vendas.length > 0 && <div><dt>Total pago</dt><dd>{p.valor == null && !total ? "Sem valor registrado" : dinheiro(total, regiao)}</dd></div>}
           </dl>
-          {p.app && <p className="pa-aux">App {p.app.senha ? "com senha" : "sem senha"}{p.app.premium_ate && " · Premium até " + new Date(p.app.premium_ate).toLocaleDateString("pt-BR")}</p>}
+          {p.app && <p className="pa-aux">App {p.app.senha ? "com senha" : "sem senha"}{p.app.premium_ate && " · Premium até " + dataPainel(p.app.premium_ate)}</p>}
         </>}
       </section>
       {!produtor && (principal || editarMusica && !grande) && <Envios {...detalhes} admin={admin} historico={() => abrir("historico")} />}

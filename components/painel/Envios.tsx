@@ -1,5 +1,5 @@
 import { produtos, type FontePedido, type DataPedido, type Leitura, type Regiao } from "@/lib/painel/pedidos";
-import { cidades, fusos } from "@/lib/painel/periodo";
+import { cidades, dataHora } from "@/lib/painel/periodo";
 import Icone, { type NomeIcone } from "./Icone";
 import { simbolos } from "./Relatorios";
 
@@ -7,12 +7,6 @@ type Dados = FontePedido & {
   data_pedido?: DataPedido; reprocesso_em?: DataPedido; recuperacao_em?: DataPedido;
 };
 type Props = { pedido: Dados; regiao: Regiao; leitura: Leitura };
-export function dataHora(d: DataPedido | undefined, regiao: Regiao) {
-  if (!d || !Number.isFinite(+new Date(d))) return "";
-  return new Date(d).toLocaleString("pt-BR", {
-    day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: fusos[regiao],
-  }).replace(",", " ·");
-}
 
 function Linha({ icone, nome, valor, cor }: {
   icone: NomeIcone; nome: string; valor: string; cor?: string;
@@ -25,7 +19,6 @@ function Linha({ icone, nome, valor, cor }: {
 export function Envios({ pedido: p, regiao, leitura, historico, admin }: Props & { historico: () => void; admin: boolean }) {
   const v = p.video;
   const convite = v?.envio_confirmacao_em || v?.enviado_em;
-  const hora = (d?: DataPedido) => dataHora(d, regiao);
   const faltamFotos = v?.producao === "aguardando_fotos" && !v.fotos_qtd;
   return <section className="pa-cartao pa-envios">
     <div className="pa-titulo-linha">
@@ -35,7 +28,7 @@ export function Envios({ pedido: p, regiao, leitura, historico, admin }: Props &
     {leitura.entregas.map(e => {
       const musica = e.produto === "musica";
       const titulo = musica && p.versao === "V3" ? "Música e página" : produtos[e.produto];
-      const status = e.enviada ? hora(e.quando) || (e.produto === "livro" ? "Disponível no app" : "Enviado")
+      const status = e.enviada ? dataHora(e.quando) || (e.produto === "livro" ? "Disponível no app" : "Enviado")
         : leitura.encerrado ? "Não enviado" : e.situacao || (e.erro ? "Com erro" : e.semFotos ? "Aguarda fotos" : "Pendente");
       return <div key={e.produto} className="pa-etapa">
         <Linha icone={e.erro ? "erro" : simbolos[e.produto]} nome={titulo} valor={status}
@@ -49,12 +42,12 @@ export function Envios({ pedido: p, regiao, leitura, historico, admin }: Props &
     })}
     {!leitura.entregas.length && <p className="pa-aux">Nenhum item pago para enviar.</p>}
     {v && <>
-      <Linha icone="enviar" nome="Convite para enviar fotos" valor={hora(convite) || (v.envio_confirmacao ? "Enviado" : "Sem registro")}
+      <Linha icone="enviar" nome="Convite para enviar fotos" valor={dataHora(convite) || (v.envio_confirmacao ? "Enviado" : "Sem registro")}
         cor={convite || v.envio_confirmacao ? "enviados" : ""} />
       <Linha icone="link" nome={v.aberto_em ? "Link de fotos aberto" : "Abertura do link de fotos"}
-        valor={hora(v.aberto_em) || "Sem registro"} cor={v.aberto_em ? "enviados" : ""} />
+        valor={dataHora(v.aberto_em) || "Sem registro"} cor={v.aberto_em ? "enviados" : ""} />
       <Linha icone="fotos" nome="Fotos do vídeo" valor={v.fotos_qtd ?
-        [v.fotos_qtd + (v.fotos_qtd === 1 ? " foto" : " fotos"), hora(v.fotos_em)].filter(Boolean).join(" · ")
+        [v.fotos_qtd + (v.fotos_qtd === 1 ? " foto" : " fotos"), dataHora(v.fotos_em)].filter(Boolean).join(" · ")
         : faltamFotos ? "Aguardando" : "Nenhuma"}
         cor={v.fotos_qtd ? "enviados" : faltamFotos ? "fotos" : ""} />
     </>}
@@ -86,7 +79,7 @@ export function Historico({ pedido: p, regiao, leitura }: Props) {
     {!eventos.length && <p className="pa-vazio">Ainda não há horários registrados.</p>}
     <ol className="pa-historico">
       {eventos.map(({ data, texto }, i) => <li key={i}>
-        <time dateTime={data.toISOString()}>{dataHora(data, regiao)}</time><span>{texto}</span>
+        <time dateTime={data.toISOString()}>{dataHora(data)}</time><span>{texto}</span>
       </li>)}
     </ol>
   </section>;

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { dataHoraCompleta as dt, dataPainel as dataCurta } from "@/lib/painel/periodo";
 import { useSession } from "next-auth/react";
 import FichaPedido, { EstadoPedido, Mais } from "./FichaPedido";
 import { usePedido, type PropsPedido } from "./usePedido";
@@ -197,7 +198,6 @@ export default function DetalhePedidoEs({ id: original, onClose, proteger }: Pro
   const estadoVideoEs = temVideo ? estadoVideoEs_(pedido.video!) : null;
   /* V3: a Página Premium vem sempre incluída e vai no mesmo e-mail da música; o resto se compra no app */
   const v3 = pedido.versao === "V3";
-  const dataCurta = (d: string) => new Date(d).toLocaleDateString("pt-BR");
 
   return (
     <FichaPedido regiao="es" pedido={pedido} admin={isAdmin} produtor={role === "PRODUTOR"}
@@ -309,7 +309,6 @@ export default function DetalhePedidoEs({ id: original, onClose, proteger }: Pro
             (app/dashboard/pedido/[id]); a entrega aqui é por e-mail. */}
         {temVideo && estadoVideoEs && (() => {
           const v = pedido.video!; const e = estadoVideoEs;
-          const dt = (d?: string | null) => d ? new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/New_York" }) : null;
           // Qual venda liberou o vídeo: o upsell 2, ou o downsell (ds2 = só o vídeo, ds3 = página + vídeo)
           const venda = pedido.up2_status === "pago"
             ? `Pago · ${usd(pedido.up2_valor) ?? "—"} (upsell 2)`
@@ -340,11 +339,11 @@ export default function DetalhePedidoEs({ id: original, onClose, proteger }: Pro
               )}
               {isAdmin && (
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-4">
-                  <Campo label="Pago em" valor={dt(v.criado_em) ?? "—"} />
-                  <Campo label="Confirmação em" valor={dt(v.envio_confirmacao_em) ?? "—"} />
-                  <Campo label="Abriu o link" valor={dt(v.aberto_em) ?? "—"} />
-                  <Campo label="Fotos em" valor={dt(v.fotos_em) ?? "—"} />
-                  <Campo label="Concluído em" valor={dt(v.concluido_em) ?? "—"} />
+                  <Campo label="Pago em" valor={dt(v.criado_em) || "—"} />
+                  <Campo label="Confirmação em" valor={dt(v.envio_confirmacao_em) || "—"} />
+                  <Campo label="Abriu o link" valor={dt(v.aberto_em) || "—"} />
+                  <Campo label="Fotos em" valor={dt(v.fotos_em) || "—"} />
+                  <Campo label="Concluído em" valor={dt(v.concluido_em) || "—"} />
                 </div>
               )}
 
@@ -543,7 +542,7 @@ export default function DetalhePedidoEs({ id: original, onClose, proteger }: Pro
             ].filter(([, n]) => Number(n) > 0).map(([nome, n]) => `${nome} ${n}×`);
             return (
               <p className="text-xs text-gray-500 mt-4 pt-3 border-t border-gray-100">
-                🔁 Reprocessado automaticamente: {etapas.join(" · ")} · último em {new Date(pedido.reprocesso_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/New_York" })}
+                🔁 Reprocessado automaticamente: {etapas.join(" · ")} · último em {dt(pedido.reprocesso_em)}
               </p>
             );
           })()}
@@ -554,7 +553,7 @@ export default function DetalhePedidoEs({ id: original, onClose, proteger }: Pro
                 <>🎁 Pedido de <b>recuperação</b> (preço com desconto) do pedido{" "}
                   <a href={`/dashboard/es/pedido/${pedido.recovery_id}`} className="font-mono text-blue-600 hover:underline">{pedido.recovery_id}</a></>
               ) : (
-                <>🎁 E-mail de recuperação enviado{pedido.recuperacao_em ? " em " + new Date(pedido.recuperacao_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/New_York" }) : ""}
+                <>🎁 E-mail de recuperação enviado{pedido.recuperacao_em ? " em " + dt(pedido.recuperacao_em) : ""}
                   {pedido.recuperacao_entrega === "entregue" ? <> · <b className="text-green-700">✓ entregue</b></>
                     : pedido.recuperacao_entrega ? <> · <b className="text-red-600">✕ não entregue</b> ({pedido.recuperacao_entrega.replace(/^erro:\s*/, "")})</>
                     : <> · <span className="text-gray-400">sem retorno do envio</span></>}
@@ -596,14 +595,14 @@ export default function DetalhePedidoEs({ id: original, onClose, proteger }: Pro
               <div className="grid grid-cols-2 gap-3">
                 <Campo label="Idioma" valor={pedido.idioma} />
                 {pedido.data_entrega && (
-                  <Campo label="Entrega principal" valor={new Date(pedido.data_entrega).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/New_York" })} />
+                  <Campo label="Entrega principal" valor={dt(pedido.data_entrega)} />
                 )}
               </div>
               {(temExtras || temEstilo) && pedido.up_data_entrega && (
-                <Campo label={temEstilo ? "Entrega do estilo extra" : "Entrega das extras"} valor={new Date(pedido.up_data_entrega).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/New_York" })} />
+                <Campo label={temEstilo ? "Entrega do estilo extra" : "Entrega das extras"} valor={dt(pedido.up_data_entrega)} />
               )}
               {pedido.data_pedido && (
-                <Campo label="Data do pedido" valor={new Date(pedido.data_pedido).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/New_York" })} />
+                <Campo label="Data do pedido" valor={dt(pedido.data_pedido)} />
               )}
               <Campo label="ID do pedido" valor={pedido.id} mono />
               <Campo label="Erro no upsell" valor={pedido.upsell_erro} />
@@ -660,7 +659,7 @@ function Entrega({
         {estado.texto}
         {entregue && quando && (
           <span className="text-xs font-normal text-gray-400 ml-2">
-            {new Date(quando).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/New_York" })}
+            {dt(quando)}
           </span>
         )}
       </span>

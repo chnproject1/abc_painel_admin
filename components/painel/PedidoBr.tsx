@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { dataHoraCompleta as dt } from "@/lib/painel/periodo";
 import { useSession } from "next-auth/react";
 import FichaPedido, { EstadoPedido, Mais } from "./FichaPedido";
 import { usePedido, type PropsPedido } from "./usePedido";
@@ -167,7 +168,6 @@ export default function DetalhePedido({ id: original, onClose, proteger }: Props
   const videoLetra = v?.opcoes?.modelo === "letra";
   const linhas = linhasEntregaBr(pedido);
   const linha = (item: string) => linhas.find((l) => l.item === item);
-  const dt = (d?: string | null) => d ? new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }) : null;
   const real = (x?: string | number | null) => x != null && x !== "" ? `R$ ${Number(x).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}` : null;
 
   return (
@@ -252,7 +252,6 @@ export default function DetalhePedido({ id: original, onClose, proteger }: Props
         {pedido.video && (() => {
           const v = pedido.video;
           const e = estadoVideo(v);
-          const dt = (d?: string | Date | null) => d ? new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }) : null;
           const valor = v.valor != null ? ` · R$ ${Number(v.valor).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}` : "";
           return (
             <section className={`rounded-xl border p-5 ${e.chave === "erro" ? "bg-red-50 border-red-200" : e.chave === "pendente_envio" ? "bg-yellow-50 border-yellow-200" : "bg-white border-gray-200"}`}>
@@ -279,10 +278,10 @@ export default function DetalhePedido({ id: original, onClose, proteger }: Props
               )}
               {isAdmin && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-                  <Campo label={videoLetra ? "Pedido de fotos" : "Link enviado"} valor={dt(v.enviado_em) ?? "—"} />
-                  <Campo label="Abriu o link" valor={dt(v.aberto_em) ?? "—"} />
-                  <Campo label={videoLetra ? "Fotos em" : "Pago em"} valor={dt(videoLetra ? v.fotos_em : v.pago_em) ?? "—"} />
-                  <Campo label="Concluído em" valor={dt(v.concluido_em) ?? "—"} />
+                  <Campo label={videoLetra ? "Pedido de fotos" : "Link enviado"} valor={dt(v.enviado_em) || "—"} />
+                  <Campo label="Abriu o link" valor={dt(v.aberto_em) || "—"} />
+                  <Campo label={videoLetra ? "Fotos em" : "Pago em"} valor={dt(videoLetra ? v.fotos_em : v.pago_em) || "—"} />
+                  <Campo label="Concluído em" valor={dt(v.concluido_em) || "—"} />
                 </div>
               )}
 
@@ -481,7 +480,7 @@ function Entrega({ label, linha, quando }: { label: string; linha?: LinhaEntrega
         {linha.texto}{canais.length ? ` (${canais.join(" e ")})` : ""}
         {linha.cor === "verde" && (quando ?? linha.quando) && (
           <span className="text-xs font-normal text-gray-400 ml-2">
-            {new Date((quando ?? linha.quando)!).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" })}
+            {dt(quando ?? linha.quando)}
           </span>
         )}
       </span>

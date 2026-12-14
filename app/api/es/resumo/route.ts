@@ -17,7 +17,12 @@ export async function GET(req: NextRequest) {
   if ((session.user as any).role !== "ADMIN") return NextResponse.json({ error: "Só admin" }, { status: 403 });
 
   const sp = req.nextUrl.searchParams;
-  const base = baseDoPeriodo({ data: sp.get("data"), desde: sp.get("desde"), ate: sp.get("ate"), plano: sp.get("plano") });
+  let base: ReturnType<typeof baseDoPeriodo>;
+  try {
+    base = baseDoPeriodo({ data: sp.get("data"), desde: sp.get("desde"), ate: sp.get("ate"), plano: sp.get("plano") });
+  } catch {
+    return NextResponse.json({ error: "Confira o período escolhido." }, { status: 400 });
+  }
   const onde = (chave: string) => ({ AND: [base, FILTROS_ES[chave]()] });
 
   const chaves = Object.keys(FILTROS_ES);
