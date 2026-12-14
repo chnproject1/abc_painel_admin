@@ -11,6 +11,21 @@ const dia=86400000,horario=()=>dayISO(Date.now())
 const modal=$('#modal'),root=$('#view'),sync=$('#sync')
 const fmtData=d=>Number(d.slice(-2))+' '+['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][+d.slice(5,7)-1]
 document.querySelectorAll('[data-i]').forEach(n=>n.outerHTML=icon(n.dataset.i))
+// Em uma nova aba, começar com sete dias. Ao recarregar, manter a análise em andamento.
+function guardarVisao(){
+ try {sessionStorage.setItem('abc-latam-visao',JSON.stringify({chart,range,custom}))} catch {}
+}
+function restaurarVisao(){
+ try {
+  const v=JSON.parse(sessionStorage.getItem('abc-latam-visao')||'{}')
+  if(v.chart==='vendas')chart=v.chart
+  if(['hoje','ontem','7','30','mes'].includes(v.range))range=v.range
+  if(v.range==='custom' && [v.custom?.de,v.custom?.ate].every(d=>/^20\d\d-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d)&&
+      v.custom.de<=v.custom.ate&&v.custom.ate<=horario()&&Date.parse(v.custom.ate)-Date.parse(v.custom.de)<=91*dia){
+    custom={de:v.custom.de,ate:v.custom.ate};range='custom'
+  }
+ }catch{}
+}
 function datas(){
  if(range==='custom')return custom
  const fim=Date.now()-(range==='ontem'?dia:0)
@@ -103,7 +118,7 @@ async function carregar(manual=false){
   if(mudou||manual)draw()
   else modelo.periodo=m.periodo
   sync.innerHTML='<span>Admin · </span>'+time(m.periodo.agora,true);sync.className='ok'
-  if(manual)toast('Admin atualizado. Confira os horários em Fontes e critérios.')
+  if(manual)toast('Admin atualizado. Para importar anúncios ou quiz, abra Fontes e critérios.')
   if(tab==='funil')carregarQuiz(id)
  } catch(e) {
   if(id!==seq||e.name==='AbortError')return
@@ -132,7 +147,7 @@ function intervalo(){
   custom=form;selecionar('custom')
  }
 }
-function selecionar(valor){range=valor;modal.close();carregar()}
+function selecionar(valor){range=valor;guardarVisao();modal.close();carregar()}
 const entrada=(action,label)=>`<button class="btn" data-action="${action}">${label} ${icon('arrow',15)}</button>`
 function importar(tipo){
  const midia=tipo==='midia'
@@ -224,7 +239,7 @@ document.addEventListener('click',e=>{
  if(!b)return
  if(b.dataset.range)selecionar(b.dataset.range)
  if(b.dataset.action)abrir(b.dataset.action)
- if(b.dataset.chart){chart=b.dataset.chart;grafico(modelo,chart)}
+ if(b.dataset.chart){chart=b.dataset.chart;guardarVisao();grafico(modelo,chart)}
 })
 modal.onclick=e=>{if(e.target===modal){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()}}
 window.addEventListener('hashchange',()=>{aba();window.scrollTo(0,0)})
@@ -232,4 +247,4 @@ window.addEventListener('storage',e=>{if(e.key?.startsWith('abc-latam-'))draw()}
 const atualizar=()=>{if(!document.hidden&&!modal.open&&!document.body.classList.contains('busy')&&(!dados||Date.now()-dados.periodo.agora>55000))carregar()}
 setInterval(atualizar,60000)
 document.addEventListener('visibilitychange',atualizar)
-aba();carregar()
+restaurarVisao();aba();carregar()
