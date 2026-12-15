@@ -77,8 +77,8 @@ export async function GET(req: NextRequest) {
   try {
     const sel = { criado_em: true, email: true, tipo: true, valor: true, detalhe: true, pedido_id: true } as const;
     const [a, b, ultimas] = await Promise.all([
-      prisma.appEvento.findMany({ where: { criado_em: periodo, tipo: { not: "uso_dia" } }, orderBy: { criado_em: "desc" }, take: 5000, select: sel }),
-      prisma.appEvento.findMany({ where: { email: { in: emails }, tipo: { not: "uso_dia" } }, orderBy: { criado_em: "desc" }, take: 5000, select: sel }),
+      prisma.appEvento.findMany({ where: { criado_em: periodo, tipo: { notIn: ["uso_dia", "lembrete"] } }, orderBy: { criado_em: "desc" }, take: 5000, select: sel }),
+      prisma.appEvento.findMany({ where: { email: { in: emails }, tipo: { notIn: ["uso_dia", "lembrete"] } }, orderBy: { criado_em: "desc" }, take: 5000, select: sel }),
       // Mesma evidência do portal LATAM. Um pagamento posterior encerra o teste.
       prisma.appEvento.findMany({
         where: { email: { in: emails }, tipo: { in: ["assinou", "renovou"] } },

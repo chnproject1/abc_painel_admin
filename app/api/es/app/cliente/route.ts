@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
   let sem_registro = false;
   let ev: { criado_em: Date; tipo: string; valor: number; detalhe: string | null; pedido_id: string | null }[] = [];
   try {
-    ev = await prisma.appEvento.findMany({ where: { email, tipo: { not: "uso_dia" } }, orderBy: [{ criado_em: "desc" }, { id: "desc" }], take: 1000, select: { criado_em: true, tipo: true, valor: true, detalhe: true, pedido_id: true } });
+    ev = await prisma.appEvento.findMany({ where: { email, tipo: { notIn: ["uso_dia", "lembrete"] } }, orderBy: [{ criado_em: "desc" }, { id: "desc" }], take: 1000, select: { criado_em: true, tipo: true, valor: true, detalhe: true, pedido_id: true } });
   } catch (e: any) {
     sem_registro = true;
     console.error("[es/app/cliente] registro indisponível (rodou o SQL da AppEvento?):", e?.message ?? e);
