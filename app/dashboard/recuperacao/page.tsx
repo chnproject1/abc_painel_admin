@@ -199,7 +199,10 @@ function Recuperacao() {
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {es ? (
-                  <LinhaEtapa nome="E-mail" sub="Silver, entrega hoje, US$9" d={e.m1} brl={brl} />
+                  <>
+                    <LinhaEtapa nome="E-mail 1" sub="Silver, entrega hoje, US$9" d={e.m1} brl={brl} />
+                    <LinhaEtapa nome="E-mail 2" sub="24 h depois, mesma oferta" d={e.m2} brl={brl} />
+                  </>
                 ) : (
                   <>
                     <LinhaEtapa nome="Mensagem 1" sub="preço cheio" d={e.m1} brl={brl} />

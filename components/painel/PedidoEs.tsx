@@ -553,7 +553,7 @@ export default function DetalhePedidoEs({ id: original, onClose, proteger }: Pro
                 <>🎁 Pedido de <b>recuperação</b> (preço com desconto) do pedido{" "}
                   <a href={`/dashboard/es/pedido/${pedido.recovery_id}`} className="font-mono text-blue-600 hover:underline">{pedido.recovery_id}</a></>
               ) : (
-                <>🎁 E-mail de recuperação enviado{pedido.recuperacao_em ? " em " + dt(pedido.recuperacao_em) : ""}
+                <>🎁 {(pedido.recuperacao ?? 0) >= 2 ? "2 e-mails de recuperação enviados, o último" : "E-mail de recuperação enviado"}{pedido.recuperacao_em ? " em " + dt(pedido.recuperacao_em) : ""}
                   {pedido.recuperacao_entrega === "entregue" ? <> · <b className="text-green-700">✓ entregue</b></>
                     : pedido.recuperacao_entrega ? <> · <b className="text-red-600">✕ não entregue</b> ({pedido.recuperacao_entrega.replace(/^erro:\s*/, "")})</>
                     : <> · <span className="text-gray-400">sem retorno do envio</span></>}

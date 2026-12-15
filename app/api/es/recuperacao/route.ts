@@ -32,10 +32,20 @@ import { prisma } from "@/lib/prisma";
  * Sem país ou sem resposta do site, vão VAZIOS — e o e-mail sai sem número.
  *
  * Se o n8n não responder, volta pra 0 e tenta de novo na próxima rodada.
+ *
+ * SEGUNDO E-MAIL (2026-12-15): quem recebeu o primeiro e continua `pendente` recebe um
+ * segundo entre 24 h e 48 h depois (`recuperacao` 1 → 2, `recuperacao_em` = a hora dele),
+ * com o mesmo link e `etapa: 2` no corpo — o n8n escolhe o texto. Não vai para quem o
+ * primeiro voltou (endereço inválido ou bloqueado). O primeiro e-mail tem prioridade no
+ * lote; o segundo usa o que sobrar. Passou de 48 h, não vai mais (sem acúmulo ao ligar).
+ * Teste do segundo: ?id=<pedido>&etapa=2.
  */
 
 const ESPERA_MIN = 30;
 const JANELA_DIAS = 7;
+const HORA = 3600000;
+const ESPERA_2_H = 24, JANELA_2_H = 48;                 // o segundo e-mail: entre 24 h e 48 h depois do primeiro
+const VOLTOU = /bounced|suppressed|invalid|failed/i;    // resultado do primeiro que não adianta insistir
 const LOTE = 10;            // por rodada — cada um vira uma execução do n8n que fica viva ~40s
                             // (Wait + consulta ao Resend); o plano tem limite de execuções simultâneas
 const INTERVALO_MS = 3000;  // entre um disparo e outro: no máximo ~10 execuções da recuperação ao mesmo tempo
@@ -116,20 +126,31 @@ export async function POST(req: NextRequest) {
   /* ?id=<pedido>: teste com UM pedido só — ignora a espera, a janela e o
      "já recebeu" (dá pra repetir). Continua exigindo pedido pendente. */
   const soId = req.nextUrl.searchParams.get("id");
-  const candidatos = await prisma.pedidoEs.findMany({
+  const etapaTeste = req.nextUrl.searchParams.get("etapa") === "2" ? 2 : 1;
+  const sel = { id: true, nome: true, email: true, plano: true, data_pedido: true, pais: true, funil: true, suno_task_id: true, pixel_id: true, recuperacao_em: true, recuperacao_entrega: true } as const;
+  const primeiros = await prisma.pedidoEs.findMany({
     where: soId ? { id: soId, status: "pendente", recovery_id: null } : {
       status: "pendente",
       recovery_id: null,
       recuperacao: 0,
       data_pedido: { lt: new Date(agora - ESPERA_MIN * 60000), gte: new Date(agora - JANELA_DIAS * 86400000) },
     },
-    select: { id: true, nome: true, email: true, plano: true, data_pedido: true, pais: true, funil: true, suno_task_id: true, pixel_id: true },
+    select: sel,
     orderBy: { data_pedido: "asc" },
   });
+  const segundos = soId ? [] : await prisma.pedidoEs.findMany({
+    where: {
+      status: "pendente", recovery_id: null, recuperacao: 1,
+      recuperacao_em: { lt: new Date(agora - ESPERA_2_H * HORA), gte: new Date(agora - JANELA_2_H * HORA) },
+    },
+    select: sel,
+    orderBy: { recuperacao_em: "asc" },
+  });
+  const candidatos = [...primeiros.map(c => ({ ...c, etapa: soId ? etapaTeste : 1 })), ...segundos.map(c => ({ ...c, etapa: 2 }))];
 
   // Quem pagou depois com o mesmo e-mail (refez o quiz) fica de fora
   const pagos = await prisma.pedidoEs.findMany({
-    where: { status: "pago", data_pedido: { gte: new Date(agora - (JANELA_DIAS + 1) * 86400000) } },
+    where: { status: "pago", data_pedido: { gte: new Date(agora - (JANELA_DIAS + 3) * 86400000) } },
     select: { email: true, data_pedido: true },
   });
   const pagouDepois = (email: string, quando: Date | null) =>
@@ -139,11 +160,12 @@ export async function POST(req: NextRequest) {
   const fila = candidatos.filter(c => {
     const email = limpaEmail(c.email);
     if (!EMAIL_RE.test(email) || email.includes("..")) { pulados.push({ id: c.id, motivo: "e-mail inválido" }); return false; }
+    if (c.etapa === 2 && !soId && VOLTOU.test(c.recuperacao_entrega || "")) { pulados.push({ id: c.id, motivo: "o primeiro e-mail voltou" }); return false; }
     if (pagouDepois(email, c.data_pedido)) { pulados.push({ id: c.id, motivo: "pagou depois com o mesmo e-mail" }); return false; }
     return true;
   });
 
-  const enviados: { id: string; email: string; resultado: string; previa?: boolean; preco?: string }[] = [];
+  const enviados: { id: string; email: string; etapa: number; resultado: string; previa?: boolean; preco?: string }[] = [];
   const precosVistos = new Map<string, typeof SEM_PRECO>();
   for (const c of fila.slice(0, LOTE)) {
     const email = limpaEmail(c.email);
@@ -156,12 +178,13 @@ export async function POST(req: NextRequest) {
       ...(await precosDe(site, c.pais, precosVistos)),
       entrega: "hoy",
       previa,
+      etapa: c.etapa,
       link: `${site}/?p=${encodeURIComponent(c.id)}`,
     };
-    if (simular) { enviados.push({ id: c.id, email, resultado: "simulado", previa, preco: corpo.preco }); continue; }
+    if (simular) { enviados.push({ id: c.id, email, etapa: c.etapa, resultado: "simulado", previa, preco: corpo.preco }); continue; }
 
     // Marca antes: se a rodada seguinte começar no meio desta, não manda de novo
-    await prisma.pedidoEs.update({ where: { id: c.id }, data: { recuperacao: 1, recuperacao_em: new Date() } });
+    await prisma.pedidoEs.update({ where: { id: c.id }, data: { recuperacao: c.etapa, recuperacao_em: new Date() } });
     let resultado: string;
     try {
       const r = await fetch(webhook!, {
@@ -176,9 +199,9 @@ export async function POST(req: NextRequest) {
     }
     if (resultado !== "enviado") {
       // n8n fora: devolve pra fila, a próxima rodada tenta de novo
-      await prisma.pedidoEs.update({ where: { id: c.id }, data: { recuperacao: 0, recuperacao_em: null } });
+      await prisma.pedidoEs.update({ where: { id: c.id }, data: c.etapa === 2 ? { recuperacao: 1, recuperacao_em: c.recuperacao_em } : { recuperacao: 0, recuperacao_em: null } });
     }
-    enviados.push({ id: c.id, email, resultado });
+    enviados.push({ id: c.id, email, etapa: c.etapa, resultado });
     await pausa(INTERVALO_MS);
   }
 

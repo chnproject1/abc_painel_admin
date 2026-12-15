@@ -14,7 +14,10 @@ import { prisma } from "@/lib/prisma";
    Então a etapa em que a compra aconteceu é o `recuperacao` da própria principal.
    O período filtra pela data do pedido PRINCIPAL. Datas chegam como YYYY-MM-DD
    em horário de Brasília; sem `desde` = máximo.
-   No ES a receita da filha soma os upsells pagos depois da recuperação. */
+   No ES a receita da filha soma os upsells pagos depois da recuperação.
+   ES com dois e-mails (2026-12-15): a filha não diz de qual e-mail veio (o link é o
+   mesmo), então conta para o segundo quando nasceu depois dele (`recuperacao_em` da
+   principal, que guarda a hora do último e-mail enviado). */
 
 const DIA_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -34,6 +37,16 @@ export async function GET(req: NextRequest) {
                          + COALESCE(CASE WHEN c.up2_status = 'pago' THEN c.up2_valor END, 0)
                          + COALESCE(CASE WHEN c.ds_status  = 'pago' THEN c.ds_valor  END, 0)`
     : Prisma.sql`c.valor`;
+
+  const etapaFilha = es
+    ? Prisma.sql`CASE WHEN p.recuperacao >= 2 AND c.data_pedido >= p.recuperacao_em THEN 2 ELSE 1 END`
+    : Prisma.sql`CASE
+                 WHEN c.funil = 'recuperacao-2' THEN 2
+                 WHEN c.funil = 'recuperacao-1' THEN 1
+                 WHEN p.status = 'recuperado' THEN p.recuperacao
+                 WHEN p.recuperacao = 2 AND c.data_pedido < p.atualizado_em THEN 1
+                 ELSE p.recuperacao
+               END`;
 
   const desdeParam = req.nextUrl.searchParams.get("desde");
   const ateParam   = req.nextUrl.searchParams.get("ate");
@@ -60,13 +73,7 @@ export async function GET(req: NextRequest) {
       SELECT etapa, pagou, COUNT(*)::int AS n, COALESCE(SUM(receita), 0)::float AS receita
       FROM (
         SELECT p.id,
-               CASE
-                 WHEN c.funil = 'recuperacao-2' THEN 2
-                 WHEN c.funil = 'recuperacao-1' THEN 1
-                 WHEN p.status = 'recuperado' THEN p.recuperacao
-                 WHEN p.recuperacao = 2 AND c.data_pedido < p.atualizado_em THEN 1
-                 ELSE p.recuperacao
-               END AS etapa,
+               ${etapaFilha} AS etapa,
                bool_or(c.status = 'pago') AS pagou,
                SUM(CASE WHEN c.status = 'pago' THEN ${receitaFilha} ELSE 0 END) AS receita
         FROM ${tabela} c

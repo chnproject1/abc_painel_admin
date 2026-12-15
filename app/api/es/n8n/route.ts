@@ -201,6 +201,15 @@ async function acaoVideo(action: string, id: string, data: any) {
   });
 }
 
+/* Recuperação com dois e-mails (2026-12-15): o resultado guardado em `recuperacao_entrega`
+   continua sendo o do PRIMEIRO — é ele que a tela Recuperação conta como "entregues".
+   O aviso do segundo (pedido já com `recuperacao` = 2) é aceito e não grava nada. */
+const SEGUNDO_NAO_GUARDA = "Resultado do segundo e-mail de recuperação: não é guardado";
+async function segundoDaRecuperacao(id: string): Promise<boolean> {
+  const p = await prisma.pedidoEs.findUnique({ where: { id: String(id) }, select: { recuperacao: true } });
+  return (p?.recuperacao ?? 0) >= 2;
+}
+
 export async function POST(req: NextRequest) {
   if (!autorizado(req)) {
     return NextResponse.json({ success: false, error: "Não autorizado" }, { status: 401 });
@@ -306,11 +315,13 @@ export async function POST(req: NextRequest) {
        pelo /api/es/recuperacao (recuperacao = 1). Erro NÃO volta pra fila:
        bounce/endereço inválido não adianta reenviar. ── */
     case "recuperacao_entregue":
+      if (await segundoDaRecuperacao(id)) return NextResponse.json({ success: true, message: SEGUNDO_NAO_GUARDA });
       update = { recuperacao_entrega: "entregue" };
       mensagem = "E-mail de recuperação entregue";
       break;
 
     case "recuperacao_erro":
+      if (await segundoDaRecuperacao(id)) return NextResponse.json({ success: true, message: SEGUNDO_NAO_GUARDA });
       update = { recuperacao_entrega: `erro: ${String(data.erro_msg || data.motivo || "falha no envio").slice(0, 200)}` };
       mensagem = "E-mail de recuperação não entregue";
       break;
