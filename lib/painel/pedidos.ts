@@ -34,9 +34,10 @@ export type VideoPainel = Partial<VideoResumo> & {
   valor?: Dinheiro;
 };
 
-// Projeção comum da consulta e da ficha. Os links, a letra e os contatos não saem na fila.
+// A fila seleciona só os campos do cartão. Links, telefone e letra ficam na ficha.
 export type FontePedido = OfertasEs & {
   id: string; nome: string; status: string;
+  email?: string | null; data_pedido?: DataPedido;
   canal?: string | null; funil?: string | null; versao?: string;
   gerou_musica?: boolean; erro_geracao?: boolean; up_erro_geracao?: boolean;
   entrega_email?: boolean; entrega_whatsapp?: boolean;
@@ -78,6 +79,20 @@ export type Leitura = {
 };
 const valor = (v?: Dinheiro) => Math.round((Number(v) || 0) * 100);
 const vendeu = (p: FontePedido) => p.status === "pago" || p.status === "cancelado";
+
+export function emailPedido(p: FontePedido) {
+  return (p.email || "").split("?", 1)[0].trim();
+}
+
+// Valor em centavos do pedido inteiro, mesmo quando a lista filtra um único produto.
+// Antes do pagamento, só há o preço informado no pedido.
+export function valorPedido(p: FontePedido, leitura: Leitura): number | null {
+  const preco = p.valor == null || !String(p.valor).trim() || !Number.isFinite(Number(p.valor))
+    ? null : valor(p.valor);
+  if (!leitura.vendas.length) return preco;
+  const total = leitura.vendas.reduce((s, v) => s + v.valor, 0);
+  return total === 0 && preco === null ? null : total;
+}
 
 function lerBr(p: FontePedido) {
   const entregas: Entrega[] = [], vendas: Venda[] = [];

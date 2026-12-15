@@ -148,6 +148,21 @@
   padding: 4px 9px; line-height: 1.4; font-weight: 600; font-size: 12px; border-radius: 18px;
 }
 .pa-linha .pa-selo { min-width: 107px; }
+.pa-linha-pedido {
+  display: grid; grid-template-columns: minmax(0,1fr) auto;
+  grid-template-areas: "nome selo" "email selo"; gap: 2px 10px;
+}
+.pa-linha-pedido:has(.pa-pedido-hora) {
+  grid-template-areas: "nome selo" "email email" "hora valor";
+}
+.pa-pedido-nome { grid-area: nome; font-weight: 600; }
+.pa-pedido-email, .pa-pedido-hora {
+  color: var(--suave); font-size: 12.5px; font-weight: 430; letter-spacing: 0;
+}
+.pa-pedido-email { grid-area: email; min-width: 0; overflow-wrap: anywhere; }
+.pa-pedido-hora { grid-area: hora; display: flex; gap: 5px; align-items: center; }
+.pa-pedido-valor { grid-area: valor; justify-self: end; font-size: 14px; font-weight: 650; }
+.pa-linha-pedido .pa-selo { grid-area: selo; justify-self: end; }
 .pa-selo::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .painel :is([data-cor=enviados], [data-selo=enviado]) { --tom: var(--verde); --claro: var(--menta); }
 .painel :is([data-cor=erro], [data-selo=erro], [data-selo=recusado]) { --tom: var(--vermelho); --claro: var(--rosa); }
@@ -287,6 +302,13 @@ html:has(.pa-janela[open]) { overflow: hidden; }
   .pa-botoes .pa-btn { padding-inline: 9px; font-size: 12px; }
 }
 @media (min-width: 680px) {
+  .pa-linha-pedido:has(.pa-pedido-hora) {
+    grid-template-columns: minmax(0,1fr) 110px minmax(min-content, clamp(100px, 12vw, 140px)) 110px;
+    grid-template-areas: "nome hora valor selo" "email hora valor selo";
+    column-gap: clamp(14px, 4vw - 15px, 38px);
+  }
+  .pa-pedido-email, .pa-pedido-hora { font-size: 13px; }
+  .pa-pedido-valor { font-size: 15px; }
   .pa-janela:not(.pa-lateral) { margin: auto; max-height: 90dvh; border-radius: 18px; }
   .pa-lateral { width: min(100%, 498px); margin: 0 0 0 auto; box-shadow: -15px 0 65px #16293e16; }
   .pa-miolo { padding: 18px; }

@@ -2,12 +2,12 @@
 import { useSession } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { grupos, lerPedido, rotulos, type Regiao, type Grupo, type FontePedido } from "@/lib/painel/pedidos";
-import { periodos } from "@/lib/painel/periodo";
+import { emailPedido, grupos, lerPedido, rotulos, type Regiao, type Grupo, type FontePedido } from "@/lib/painel/pedidos";
+import { dataHora, periodos } from "@/lib/painel/periodo";
 import { escolherFila, filtrosDe, novoResumo, parametros, tamanhoPagina, type Filtros, type Resumo } from "@/lib/painel/resumo";
 import FiltrosPedidos, { descrever, semRecorte } from "./Filtros";
 import Navegacao from "./Navegacao";
-import Relatorios, { Compras, numero, secoes, type Secao } from "./Relatorios";
+import Relatorios, { Compras, dinheiro, numero, secoes, type Secao } from "./Relatorios";
 import Icone from "./Icone";
 import { LinkPedido, useConsultaPedido } from "./ConsultaPedido";
 
@@ -30,11 +30,21 @@ function Lista({ regiao, dados, paginar, pagina }: {
   const paginas = Math.ceil(dados.total / tamanhoPagina);
   return <>
     <div className="pa-lista">
-      {dados.pedidos.map(p =>
-        <LinkPedido key={p.id} id={p.id} regiao={regiao} className="pa-linha">
-          <span>{p.nome?.trim() || "Sem nome"}</span>
+      {dados.pedidos.map(p => {
+        const horario = dataHora(p.dataPedido);
+        return <LinkPedido key={p.id} id={p.id} regiao={regiao} className="pa-linha pa-linha-pedido">
+          <span className="pa-pedido-nome">{p.nome?.trim() || "Sem nome"}</span>
+          <span className="pa-pedido-email">{p.email || "Sem e-mail"}</span>
+          {p.dataPedido !== undefined && <span className="pa-pedido-hora" title="Horário do pedido em Brasília">
+            <Icone nome="relogio" tamanho={14} />
+            {p.dataPedido && horario ? <time dateTime={p.dataPedido}>{horario}</time> : "Sem horário"}
+          </span>}
+          {p.valorCentavos !== undefined && <span className="pa-pedido-valor">
+            {p.valorCentavos === null ? "Sem valor" : dinheiro(p.valorCentavos, regiao)}
+          </span>}
           <span className="pa-selo" data-selo={p.selo}>{rotulos[p.selo]}</span>
-        </LinkPedido>)}
+        </LinkPedido>;
+      })}
     </div>
     {paginas > 1 && <nav className="pa-paginacao" aria-label="Paginação">
       <button className="pa-btn" disabled={pagina <= 1} onClick={() => paginar(pagina - 1)}>Anterior</button>
@@ -110,7 +120,7 @@ function Fila({ regiao }: { regiao: Regiao }) {
           lista.pedidos = (dados as FontePedido[]).map(p => {
             const leitura = lerPedido(regiao, p);
             const selo = p.status === "pago" && (role === "PRODUTOR" || regiao === "br" && leitura.selo === "enviado") ? "pago" : leitura.selo;
-            return { id: p.id, nome: p.nome, selo };
+            return { id: p.id, nome: p.nome, email: emailPedido(p), selo };
           });
           lista.total = lista.pedidos.length;
           resultado(lista);

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { acaoRapida, lerPedido, rotulos, type OperacaoRapida, type FontePedido, type Regiao } from "@/lib/painel/pedidos";
+import { acaoRapida, emailPedido, lerPedido, rotulos, valorPedido, type OperacaoRapida, type FontePedido, type Regiao } from "@/lib/painel/pedidos";
 import { cidades, dataHora, dataPainel } from "@/lib/painel/periodo";
 import { iniciais } from "./Navegacao";
 import { dinheiro } from "./Relatorios";
@@ -10,7 +10,7 @@ import Icone, { type NomeIcone } from "./Icone";
 
 type Dados = FontePedido & {
   telefone?: string; email: string; plano?: string; pais?: string; letra?: string;
-  estilo?: string; data_pedido?: string; app?: { senha: boolean; premium_ate: string | null } | null;
+  estilo?: string; app?: { senha: boolean; premium_ate: string | null } | null;
 };
 type Edicao = Partial<Record<"nome" | "telefone" | "email" | "letra" | "estilo" | "estilo2", string>>;
 type Modo = "pedido" | "musica" | "cliente" | "historico";
@@ -36,7 +36,7 @@ export function Mais({ titulo, icone, children }: { titulo: string; icone: NomeI
 }
 
 function informacoes(p: Dados) {
-  return { nome: p.nome || "", email: (p.email || "").split("?")[0], telefone: p.telefone || "" };
+  return { nome: p.nome || "", email: emailPedido(p), telefone: p.telefone || "" };
 }
 function composicao(p: Dados) {
   return { estilo: p.estilo || "", estilo2: p.estilo2 || "", letra: p.letra || "" };
@@ -57,7 +57,8 @@ export default function FichaPedido({ regiao, pedido: p, admin, produtor, atuali
   const leitura = lerPedido(regiao, p);
   const atalho = acaoRapida(regiao, p, leitura, admin);
   const selo = produtor && p.status === "pago" ? "pago" : leitura.selo;
-  const total = leitura.vendas.reduce((s, v) => s + v.valor, 0);
+  const total = valorPedido(p, leitura);
+  const dataPedido = p.data_pedido ?? p.criado_em;
   const temExtra = admin && !!p.estilo2 && leitura.entregas.some(e => e.produto === "estilo");
   const dados = informacoes(p);
   const base = composicao(p);
@@ -159,8 +160,9 @@ export default function FichaPedido({ regiao, pedido: p, admin, produtor, atuali
           <dl className="pa-dados">
             <div><dt>País</dt><dd>{p.pais || (regiao === "br" ? "Brasil" : "Não informado")}</dd></div>
             <div><dt>Origem</dt><dd>{[origem, p.plano].filter(Boolean).join(" · ")}</dd></div>
-            {p.data_pedido && <div><dt>Pedido · {cidades[regiao]}</dt><dd>{dataHora(p.data_pedido)}</dd></div>}
-            {admin && leitura.vendas.length > 0 && <div><dt>Total pago</dt><dd>{p.valor == null && !total ? "Sem valor registrado" : dinheiro(total, regiao)}</dd></div>}
+            {dataPedido && <div><dt>Pedido · {cidades[regiao]}</dt><dd>{dataHora(dataPedido)}</dd></div>}
+            {admin && <div><dt>{leitura.vendas.length ? "Total pago" : "Valor do pedido"}</dt>
+              <dd>{total === null ? "Sem valor registrado" : dinheiro(total, regiao)}</dd></div>}
           </dl>
           {p.app && <p className="pa-aux">App {p.app.senha ? "com senha" : "sem senha"}{p.app.premium_ate && " · Premium até " + dataPainel(p.app.premium_ate)}</p>}
         </>}

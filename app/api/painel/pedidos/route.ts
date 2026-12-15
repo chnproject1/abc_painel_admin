@@ -12,7 +12,7 @@ import type { FontePedido } from "@/lib/painel/pedidos";
 const LOTE = 1000;
 const inicioAutomacao = new Date("2026-05-16T03:00:00Z");
 const comuns = {
-  id: true, nome: true, status: true, criado_em: true, valor: true, data_entrega: true,
+  id: true, nome: true, email: true, status: true, data_pedido: true, criado_em: true, valor: true, data_entrega: true,
   entrega_email: true, gerou_musica: true, erro_geracao: true, rastreado: true, estilo2: true,
   link_pagina: true,
 } as const;

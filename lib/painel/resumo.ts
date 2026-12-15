@@ -1,4 +1,4 @@
-import { grupos, lerPedido, produtos, type FontePedido, type Grupo, type Produto, type Regiao, type Selo } from "./pedidos";
+import { emailPedido, grupos, lerPedido, produtos, valorPedido, type FontePedido, type Grupo, type Produto, type Regiao, type Selo } from "./pedidos";
 import { periodos, type Periodo } from "./periodo";
 
 export const tamanhoPagina = 50;
@@ -75,7 +75,11 @@ export function parametros(f: Filtros) {
 function placar() {
   return { compras: 0, pendentes: 0, enviados: 0, erro: 0, fotos: 0, confirmacao: 0, rastreio: 0 };
 }
-export type LinhaPedido = { id: string; nome: string; selo: Selo };
+export type LinhaPedido = {
+  id: string; nome: string; email: string; selo: Selo;
+  // As buscas de operador e produtor não incluem os campos administrativos.
+  dataPedido?: string | null; valorCentavos?: number | null;
+};
 type LinhaOferta = { vendas: number; rastreadas: number; rastreio: number; receita: number };
 export type Resumo = {
   totais: Record<Grupo, number>;
@@ -126,7 +130,12 @@ export function registrar(r: Resumo, regiao: Regiao, f: Filtros, p: FontePedido)
   };
   function linha(grupo: Grupo): LinhaPedido {
     const destacar = (grupo === "rastreio" || situacao === "rastreio") && l.selo === "enviado";
-    return { id: p.id, nome: p.nome, selo: destacar ? "rastreio" : l.selo };
+    const data = p.data_pedido ?? p.criado_em;
+    return {
+      id: p.id, nome: p.nome, email: emailPedido(p), selo: destacar ? "rastreio" : l.selo,
+      dataPedido: data instanceof Date ? data.toISOString() : data ?? null,
+      valorCentavos: valorPedido(p, l),
+    };
   }
   for (const k of Object.keys(grupos) as Grupo[]) {
     if (!grupo[k]) continue;

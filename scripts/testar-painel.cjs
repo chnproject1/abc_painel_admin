@@ -22,7 +22,7 @@ function modulo(arquivo, substitutos = {}, pasta = raiz) {
 
 const { lerPedido, acaoRapida } = modulo("@/lib/painel/pedidos");
 const { escolherFila, novoResumo, filtrosDe, parametros, registrar } = modulo("@/lib/painel/resumo");
-const { hoje, intervalo } = modulo("@/lib/painel/periodo");
+const { cidades, hoje, intervalo, dataHora, dataHoraCompleta, dataPainel } = modulo("@/lib/painel/periodo");
 const base = { id: "A", nome: "Nome de teste", status: "pago", valor: "12.90", rastreado: true, gerou_musica: true, entrega_email: true };
 const es = dados => lerPedido("es", { ...base, ...dados });
 const br = dados => lerPedido("br", { ...base, ...dados });
@@ -104,7 +104,7 @@ test("BR aceita um canal de entrega, sinaliza erro explícito, confere bumps e i
   assert.equal(br({ video, bumps: "video:19.90" }).vendas.length, 1);
 });
 
-test("cada filtro tem o mesmo número de pedidos que o contador e não revela contatos na lista", () => {
+test("cada contador bate com a sua lista, que contém só os dados do cartão", () => {
   const casos = [
     { email: "teste@example.invalid", letra: "privado", telefone: "123" },
     { entrega_email: false, gerou_musica: false, erro_geracao: true, up1_status: "pago", up1_rastreado: true },
@@ -121,7 +121,9 @@ test("cada filtro tem o mesmo número de pedidos que o contador e não revela co
     assert.deepEqual(filtrado.totais, r.totais);
     assert.equal(filtrado.total, view === "compras" ? 5 : n);
   }
-  assert.deepEqual(Object.keys(r.pedidos[0]), ["id", "nome", "selo"]);
+  assert.deepEqual(r.pedidos[0], {
+    id: "0", nome: base.nome, email: "teste@example.invalid", selo: "enviado", dataPedido: null, valorCentavos: 1290,
+  });
   assert.deepEqual(fila(casos, { view: "rastreio" }).pedidos.map(p => p.selo), ["rastreio"]);
   assert.equal(fila(casos, { produto: "pagina", situacao: "erro" }).total, 1);
   assert.equal(fila(casos, { produto: "video", situacao: "confirmacao" }).total, 1);
@@ -131,22 +133,91 @@ test("cada filtro tem o mesmo número de pedidos que o contador e não revela co
   assert.equal(ultimos.total, 103);
 });
 
-test("o fuso da operação define os dias, incluindo as transições de horário de verão", () => {
-  const agora = new Date("2026-12-14T04:30:00Z");
-  assert.equal(hoje("br", agora), "2026-12-14");
-  assert.equal(hoje("es", agora), "2026-12-13");
-  const ny = intervalo("es", "hoje", "", "", agora);
-  assert.equal(ny.gte.toISOString(), "2026-12-13T05:00:00.000Z");
-  assert.equal(ny.lt.toISOString(), "2026-12-14T05:00:00.000Z");
-  for (const [dia, horas] of [["2026-03-08", 23], ["2026-11-01", 25]]) {
-    const { gte, lt } = intervalo("es", "intervalo", dia, dia);
-    assert.equal((lt - gte) / 3600000, horas);
+test("o cartão mostra o e-mail sem sufixo e usa o horário do pedido em Brasília, com criação como alternativa", () => {
+  const data_pedido = new Date("2026-12-14T22:35:00.000Z");
+  const criado_em = new Date("2026-12-14T22:59:00.000Z");
+  const r = fila([
+    { data_pedido, criado_em, email: "  cliente+es@example.invalid?teste=1 ", data_entrega: "2026-12-15T03:20:00Z" },
+    { data_pedido: null, criado_em },
+  ]);
+  assert.equal(r.pedidos[0].email, "cliente+es@example.invalid");
+  assert.equal(dataHora(r.pedidos[0].dataPedido), "14/12 · 19:35");
+  assert.equal(dataHora(r.pedidos[1].dataPedido), "14/12 · 19:59");
+  assert.equal(r.pedidos[1].email, "");
+});
+
+test("o total do cartão inclui os extras uma única vez e não muda ao filtrar um produto", () => {
+  const comEstilo = { up2_status: "pago", estilo2: "Rock", up2_valor: "4.90" };
+  assert.equal(fila([comEstilo], { produto: "estilo" }).pedidos[0].valorCentavos, 1780);
+  assert.equal(fila([comEstilo], { oferta: "front" }).pedidos[0].valorCentavos, 1780);
+  const combo = { ...comEstilo, up1_status: "pago", up1_valor: 3, upsell: "combo4", upsell_amount: "8.99", bump1: "video" };
+  assert.equal(fila([combo]).pedidos[0].valorCentavos, 2189);
+  const r = novoResumo();
+  const f = filtrosDe(new URLSearchParams());
+  const video = { status: "pago", producao: "concluido", valor: "9.90", entrega_whatsapp: true };
+  registrar(r, "br", f, { ...base, video });
+  registrar(r, "br", f, { ...base, id: "B", bumps: "video:9.90", video });
+  assert.deepEqual(r.pedidos.map(p => p.valorCentavos), [2280, 1290]);
+});
+
+test("o cartão diferencia valor pendente, compra gratuita e ausência de preço", () => {
+  const r = fila([
+    { status: "pendente", valor: "17.99" }, { canal: "premium", valor: 0 },
+    { valor: null }, { status: "pendente", valor: null },
+  ]);
+  assert.deepEqual(r.pedidos.map(p => p.valorCentavos), [1799, 0, null, null]);
+  assert.equal(r.pedidos[0].selo, "aguardando");
+});
+
+test("ficha, histórico, entregas e App exibem o mesmo instante em Brasília", () => {
+  const pedido = "2026-12-14T22:35:00.000Z";
+  assert.equal(cidades.es, "Brasília");
+  assert.equal(cidades.br, "Brasília");
+  assert.equal(dataHora(pedido), "14/12 · 19:35");
+  assert.equal(dataHora(new Date(pedido)), dataHora("2026-12-14T17:35:00-05:00"));
+  assert.equal(dataHoraCompleta(pedido), "14/12/2026, 19:35");
+  assert.equal(dataHora("2026-12-15T02:59:59Z"), "14/12 · 23:59");
+  assert.equal(dataHora("2026-12-15T03:00:00Z"), "15/12 · 00:00");
+  assert.equal(dataPainel("2026-12-15T01:15:00Z"), "14/12/2026");
+  assert.equal(dataHora(null), "");
+  assert.equal(dataHora("inválida"), "");
+});
+
+test("Hoje, Ontem, semana e datas manuais respeitam a meia-noite de Brasília em ES e BR", () => {
+  const agora = new Date("2026-12-14T03:00:00Z");
+  for (const regiao of ["br", "es"]) {
+    assert.equal(hoje(regiao, new Date(+agora - 1)), "2026-12-13");
+    assert.equal(hoje(regiao, agora), "2026-12-14");
+    const dia = intervalo(regiao, "hoje", "", "", agora);
+    assert.equal(dia.gte.toISOString(), "2026-12-14T03:00:00.000Z");
+    assert.equal(dia.lt.toISOString(), "2026-12-15T03:00:00.000Z");
+    assert.equal(+intervalo(regiao, "ontem", "", "", agora).lt, +dia.gte);
+    assert.equal(intervalo(regiao, "semana", "", "", agora).gte.toISOString(), "2026-12-08T03:00:00.000Z");
+    assert.equal(intervalo(regiao, "intervalo", "", "2026-12-14T14:20").lt.toISOString(), "2026-12-14T17:21:00.000Z");
+    for (const data of ["2026-03-08", "2026-07-20", "2026-11-01", "2026-12-14"]) {
+      const { gte, lt } = intervalo(regiao, "intervalo", data, data);
+      assert.equal(gte.toISOString(), data + "T03:00:00.000Z");
+      assert.equal((lt - gte) / 3600000, 24);
+    }
   }
-  assert.equal(intervalo("br", "semana", "", "", agora).gte.toISOString(), "2026-12-08T03:00:00.000Z");
-  assert.equal(intervalo("br", "intervalo", "", "2026-12-14T14:20").lt.toISOString(), "2026-12-14T17:21:00.000Z");
   assert.throws(() => intervalo("br", "intervalo", "2026-02-30", ""));
   assert.throws(() => intervalo("br", "intervalo", "2026-12-14", "2026-12-01"));
-  assert.throws(() => intervalo("es", "intervalo", "2026-03-08T02:20", ""));
+  assert.equal(intervalo("es", "intervalo", "2026-03-08T02:20", "").gte.toISOString(), "2026-03-08T05:20:00.000Z");
+});
+
+test("a lista e o resumo ES concordam com a ficha e preservam datas ISO com fuso explícito", () => {
+  const { baseDoPeriodo } = modulo("@/lib/es-resumo");
+  const data = "2026-12-14";
+  const base = baseDoPeriodo({ data, plano: "canal:quiz" });
+  assert.equal(base.canal, null);
+  assert.deepEqual(base.data_pedido, intervalo("es", "intervalo", data, data));
+  const minuto = baseDoPeriodo({ desde: data + "T19:35", ate: data + "T19:35" }).data_pedido;
+  assert.equal(minuto.gte.toISOString(), data + "T22:35:00.000Z");
+  assert.equal(minuto.lt.toISOString(), data + "T22:36:00.000Z");
+  const iso = baseDoPeriodo({ desde: data + "T19:35:12-03:00", ate: data + "T23:01:02.000Z" }).data_pedido;
+  assert.equal(iso.gte.toISOString(), data + "T22:35:12.000Z");
+  assert.equal(iso.lte.toISOString(), data + "T23:01:02.000Z");
+  assert.throws(() => baseDoPeriodo({ data: "2026-02-30" }));
 });
 
 test("a entrada padrão abre Todos de Hoje e o endereço preserva os filtros", () => {
@@ -162,11 +233,16 @@ test("a entrada padrão abre Todos de Hoje e o endereço preserva os filtros", (
 
 test("a API separa ADMIN dos demais perfis e retorna só a página pedida, inclusive entre lotes", async () => {
   let sessao = null;
-  const pedidos = Array.from({ length: 1003 }, (_, i) => ({ ...base, id: String(i) }));
+  const pedidos = Array.from({ length: 1003 }, (_, i) => ({
+    ...base, id: String(i), email: i + "@example.invalid", data_pedido: new Date("2026-12-15T13:10:00Z"),
+  }));
   let consultas = 0;
   const prisma = { pedidoEs: { findMany: async op => {
     consultas++;
-    assert.equal(op.select.email, undefined);
+    assert.equal(op.select.email, true);
+    assert.equal(op.select.data_pedido, true);
+    assert.equal(op.select.valor, true);
+    assert.equal(op.select.telefone, undefined);
     assert.equal(op.select.letra, undefined);
     assert.equal(op.select.video.select.fotos, undefined);
     const de = op.cursor ? Number(op.cursor.id) + op.skip : 0;
@@ -192,6 +268,9 @@ test("a API separa ADMIN dos demais perfis e retorna só a página pedida, inclu
   const lista = await r.json();
   assert.equal(lista.total, 1003);
   assert.deepEqual(lista.pedidos.map(x => x.id), ["1000", "1001", "1002"]);
+  assert.equal(lista.pedidos[0].email, "1000@example.invalid");
+  assert.equal(dataHora(lista.pedidos[0].dataPedido), "15/12 · 10:10");
+  assert.equal(lista.pedidos[0].valorCentavos, 1290);
   assert.match(r.headers.get("cache-control"), /no-store/);
 });
 
@@ -235,6 +314,7 @@ test("as filas adiantadas são iguais às consultas separadas, inclusive os indi
   const f = filtrosDe(new URLSearchParams());
   const r = novoResumo(true);
   const lotes = Array.from({ length: 580 }, (_, i) => ({
+    email: i + "@example.invalid", data_pedido: "2026-12-15T13:10:00Z", valor: i + 0.5,
     entrega_email: i % 2 === 0, gerou_musica: i % 3 !== 0, erro_geracao: i % 3 === 0,
     rastreado: i % 5 !== 0, video: i % 7 ? undefined : { producao: "aguardando_fotos" },
   }));
