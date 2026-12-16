@@ -1,3 +1,4 @@
+import { ehModeloVideo, modeloDoVideo } from "@/lib/video-modelos";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { appBloqueado, emailLimpo } from "@/lib/app-auth";
@@ -49,6 +50,8 @@ export async function POST(req: NextRequest) {
   const id = String(b.pedido_id ?? "").slice(0, 200);
   const produto = String(b.produto ?? "") as ExtraApp;
   if (!email.includes("@") || !id || !(produto in PRODUTO_APP)) return nao("dados", 400);
+
+  if (b.video_template != null && (produto !== "video" || !ehModeloVideo(b.video_template))) return nao("video_template", 400);
 
   const p = await prisma.pedidoEs.findUnique({
     where: { id },
@@ -135,7 +138,7 @@ export async function POST(req: NextRequest) {
   await anotar();
   /* o livro desta canção já tem fotos: o vídeo usa as mesmas e vai direto pra produção */
   const fotosDoLibro = uuid && temLibro(p.upsell) ? ((await librosDe([uuid]))[uuid]?.fotos ?? []) : [];
-  const criado = await garantirVideoCartoonEs(id, fotosDoLibro, versaoVideo);   // cria a linha, manda o e-mail das fotos (se faltam) e tenta disparar
+  const criado = await garantirVideoCartoonEs(id, fotosDoLibro, versaoVideo, modeloDoVideo(b));   // cria a linha, manda o e-mail das fotos (se faltam) e tenta disparar
   const v = await prisma.pedidoVideoEs.findUnique({ where: { pedido_id: id }, select: { token: true } });
   if (!v) { console.error("[app/extra] vídeo não criado:", id, criado); return nao("erro", 502); }
   await prisma.pedidoVideoEs.update({ where: { pedido_id: id }, data: { rastreado: true } });   // fora do rastreio de anúncios

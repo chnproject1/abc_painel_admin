@@ -1,3 +1,4 @@
+import { opcoesVideoEs, type ModeloVideo } from "@/lib/video-modelos";
 import { prisma } from "@/lib/prisma";
 import { linkFotosEs, gerarToken, type Foto } from "@/lib/video";
 import { liberacoes, ESPERA_FOTOS_MIN } from "@/lib/es-ofertas";
@@ -274,7 +275,7 @@ export async function dispararEstiloEs(pedidoId: string, forcar = false): Promis
  * com elas, não espera a pessoa e não manda o e-mail "sube tus fotos".
  * `versao` = 2 quando a pessoa pediu o vídeo com a música do outro ritmo (só pelo app).
  */
-export async function garantirVideoCartoonEs(pedidoId: string, fotos: Foto[] = [], versao: 1 | 2 = 1): Promise<string> {
+export async function garantirVideoCartoonEs(pedidoId: string, fotos: Foto[] = [], versao: 1 | 2 = 1, modelo: ModeloVideo | null = null): Promise<string> {
   try {
     const p = await prisma.pedidoEs.findUnique({ where: { id: pedidoId }, select: { status: true, bump1: true, bump2: true, video: { select: { pedido_id: true } } } });
     if (!p) return "sem_pedido";
@@ -285,7 +286,7 @@ export async function garantirVideoCartoonEs(pedidoId: string, fotos: Foto[] = [
     const v = await prisma.pedidoVideoEs.create({
       data: {
         pedido_id: pedidoId, token: gerarToken(),
-        opcoes: { modelo: "cartoon", lookalike: lib.lookalike, ...(versao === 2 ? { versao: 2 } : {}) },
+        opcoes: opcoesVideoEs(lib.lookalike, versao, modelo),
         producao: comFotos ? "fotos_enviadas" : lib.lookalike ? "aguardando_fotos" : "aguardando_musica",
         ...(comFotos ? { fotos: fotos as any, fotos_em: new Date() } : {}),
       },
@@ -345,7 +346,7 @@ export async function dispararCartoonEs(pedidoId: string, forcar = false): Promi
       body: JSON.stringify({ pedido_id: pedidoId, payment_id: pedidoId, tipo: "video_cartoon" }),
       signal: AbortSignal.timeout(8000),
     });
-    console.log("[cartoon-es] vídeo disparado:", pedidoId, lookalike ? (temFotos ? "(com fotos)" : "(sem fotos: avatar aleatório)") : "", "| n8n", r.status);
+    console.log("[cartoon-es] vídeo disparado:", pedidoId, lookalike ? (temFotos ? "(com fotos)" : "(sem fotos)") : "", "| n8n", r.status);
     if (!r.ok) await prisma.pedidoVideoEs.update({ where: { pedido_id: pedidoId }, data: { producao: "erro", erro_msg: `n8n recusou o disparo (${r.status})` } });
     return r.ok ? "disparado" : `n8n_${r.status}`;
   } catch (e: any) {

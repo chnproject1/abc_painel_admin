@@ -1,4 +1,5 @@
 "use client";
+import { MODELOS_VIDEO, type ModeloVideo } from "@/lib/video-modelos";
 import { useState } from "react";
 import { dataHoraCompleta as dt, dataPainel as dataCurta } from "@/lib/painel/periodo";
 import { caminhoPedido } from "@/lib/painel/pedidos";
@@ -84,6 +85,7 @@ interface PedidoEs {
     aberto_em?: string | null; fotos_em?: string | null; concluido_em?: string | null; entregue_em?: string | null;
     atualizado_em?: string | null; criado_em?: string | null;
     link: string; ver_link: string; video_url?: string | null;
+    video_template?: ModeloVideo | null;
     cartoon?: boolean; lookalike?: boolean;   // vídeo com letra (Order 1) / + fotos (Plus)
     versao?: 1 | 2;                           // 2 = feito com a música do outro ritmo (escolha no app)
   } | null;
@@ -310,12 +312,16 @@ export default function DetalhePedidoEs({ id: original, onClose, proteger }: Pro
             (app/dashboard/pedido/[id]); a entrega aqui é por e-mail. */}
         {temVideo && estadoVideoEs && (() => {
           const v = pedido.video!; const e = estadoVideoEs;
-          // Qual venda liberou o vídeo: o upsell 2, ou o downsell (ds2 = só o vídeo, ds3 = página + vídeo)
-          const venda = pedido.up2_status === "pago"
+          // O vídeo com letra guarda seu próprio valor. A segunda oferta pode ser outro ritmo.
+          const vendaAntiga = pedido.up2_status === "pago"
             ? `Pago · ${usd(pedido.up2_valor) ?? "—"} (upsell 2)`
             : pedido.ds_status === "pago"
               ? `Pago · ${usd(pedido.ds_valor) ?? "—"} (${dsTipo ?? "downsell"})`
               : "Não pagou";
+          const venda = !v.cartoon ? vendaAntiga
+            : pedido.bump1_valor == null ? "Vídeo com letra"
+            : Number(pedido.bump1_valor) === 0 ? "Incluído"
+            : `Pago · ${usd(pedido.bump1_valor)}`;
           return (
             <section className={`rounded-xl border p-5 ${e.chave === "erro" ? "bg-red-50 border-red-200" : e.chave === "pendente_envio" ? "bg-yellow-50 border-yellow-200" : "bg-white border-gray-200"}`}>
               <div className="flex items-start justify-between gap-3 mb-4">
@@ -324,7 +330,8 @@ export default function DetalhePedidoEs({ id: original, onClose, proteger }: Pro
               </div>
               <p className={`text-sm mb-4 ${e.chave === "erro" ? "text-red-700" : e.chave === "pendente_envio" ? "text-yellow-800" : "text-gray-600"}`}>{e.detalhe}</p>
 
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-4">
+              <div className={v.cartoon ? "grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4" : "grid grid-cols-2 sm:grid-cols-5 gap-3 mb-4"}>
+                {v.cartoon && <Campo label="Modelo do vídeo" valor={v.video_template ? MODELOS_VIDEO[v.video_template] : "Clássico"} />}
                 <Campo label="Venda" valor={venda} />
                 <Campo label="Confirmação" valor={v.envio_confirmacao ? "✓ Enviada" : v.producao !== "aguardando_fotos" ? "— (já enviou as fotos)" : "✕ Não enviada"} />
                 <Campo label="Produção" valor={PRODUCAO_LABEL[v.producao] ?? v.producao} />

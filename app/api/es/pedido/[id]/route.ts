@@ -1,3 +1,4 @@
+import { modeloDoVideo } from "@/lib/video-modelos";
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -35,6 +36,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     link: linkFotosEs(v.token), ver_link: linkVerVideoEs(v.token), video_url: urlPublica(v.video_path),
     // vídeo cartoon (order bump) ou vídeo com fotos (funil antigo)
     cartoon: ehCartoon(v.opcoes), lookalike: ehCartoon(v.opcoes) && !!(v.opcoes as any).lookalike,
+    video_template: modeloDoVideo(v.opcoes),
     versao: versaoDoVideo(v.opcoes),   // 1 = com a canção original · 2 = com a do outro ritmo (escolha da pessoa no app)
   } : null;
   /* Por qual oferta (up1…ds4) cada produto entrou — funil novo e anterior.

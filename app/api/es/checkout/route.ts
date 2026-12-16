@@ -1,3 +1,4 @@
+import { ehModeloVideo, modeloDoVideo } from "@/lib/video-modelos";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { gerarToken, linkFotosEs, linkVerVideoEs, urlPublica } from "@/lib/video";
@@ -314,6 +315,7 @@ export async function GET(req: NextRequest) {
       bump1: p.bump1, bump1_valor: p.bump1_valor,
       bump2: p.bump2, bump2_valor: p.bump2_valor,
       entrega_video_cartoon: lib.video_cartoon && !!p.video && ehCartoon(p.video.opcoes),
+      video_template:        modeloDoVideo(p.video?.opcoes),
       video_lookalike:       lib.lookalike,
       /* Com qual versão da canção o vídeo é feito (1 = original, 2 = a do outro ritmo) e os
          dados DELA — é isto que o fluxo "ES - Vídeo Letra" usa. Na versão 2 não há o código
@@ -417,6 +419,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (!data.id) return erro("id obrigatório", 400);
+  if (data.video_template != null && !ehModeloVideo(data.video_template)) return erro("video_template inválido", 400);
   const aviso = avisoSeguranca();
 
   /* ── Sem action: cria ou atualiza o pedido vindo do checkout ── */
@@ -512,7 +515,7 @@ export async function POST(req: NextRequest) {
     const ignorados: string[] = [];
 
     for (const [chave, valor] of Object.entries(data)) {
-      if (chave === "action" || chave === "id") continue;
+      if (chave === "action" || chave === "id" || chave === "video_template") continue; // modelo fica em PedidoVideoEs.opcoes
       if (valor === undefined || valor === null || valor === "") continue;
 
       // amount vira Decimal na coluna valor
@@ -555,7 +558,7 @@ export async function POST(req: NextRequest) {
     if (merge.status === "pago") await marcarOriginalRecuperado(pedido.id);
     const app_link = await garantirLinkApp(pedido.id);
     // pagamento com order bump de vídeo: cria a linha do vídeo cartoon (idempotente)
-    if (merge.status === "pago" || merge.bump1 || merge.bump2) await garantirVideoCartoonEs(pedido.id);
+    if (merge.status === "pago" || merge.bump1 || merge.bump2) await garantirVideoCartoonEs(pedido.id, [], 1, modeloDoVideo(data));
     const video = await garantirVideo(pedido.id, pedido);
     // Compra da página / do estilo acabou de entrar: se a música já existe, sai agora
     if (!liberacoes(atual).pagina && liberacoes(pedido).pagina) await dispararPaginaEs(pedido.id);
@@ -651,7 +654,7 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  if (data.action === "pago") { await marcarOriginalRecuperado(pedido.id); await garantirVideoCartoonEs(pedido.id); }
+  if (data.action === "pago") { await marcarOriginalRecuperado(pedido.id); await garantirVideoCartoonEs(pedido.id, [], 1, modeloDoVideo(data)); }
   // link do app: gerado quando fica pago, devolvido em todas as etapas (o funil usa no obrigado)
   const app_link = await garantirLinkApp(pedido.id);
   const lib = liberacoes(pedido);

@@ -1,7 +1,8 @@
+import { ehModeloVideo } from "@/lib/video-modelos";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { TOKEN_RE, validarFotos } from "@/lib/video";
-import { dispararProducaoVideoEs, ehCartoon } from "@/lib/video-es-producao";
+import { dispararProducaoVideoEs, ehCartoon, versaoDoVideo } from "@/lib/video-es-producao";
 import { uuidDoLink } from "@/lib/presentes";
 import { temLibro, fotosDoVideoParaLibro, completarLibro } from "@/lib/libro";
 
@@ -13,8 +14,7 @@ import { temLibro, fotosDoVideoParaLibro, completarLibro } from "@/lib/libro";
   Identificação sempre pelo token. O id da Stripe nunca sai daqui.
 
   Diferenças do BR: não existe venda aqui (o vídeo já foi pago no funil),
-  então não tem `status`, nem `pix`, nem escolha de outra música. A música
-  do vídeo é sempre a música 1 do pedido.
+  então não tem `status` nem `pix`. A música vem da versão escolhida no app.
 */
 
 function erro(msg: string, status = 400) {
@@ -46,7 +46,7 @@ function serializar(v: any) {
     cliente: {
       nome:     v.pedido.nome,
       email:    v.pedido.email,
-      musica:   v.pedido.link_audio,   // música 1: é ela que vira vídeo
+      musica:   versaoDoVideo(v.opcoes) === 2 ? v.pedido.link_audio2 : v.pedido.link_audio,
       pixel_id: v.pedido.pixel_id,
       idioma:   v.pedido.idioma,
     },
@@ -61,7 +61,7 @@ export async function GET(req: NextRequest) {
 
   const video = await prisma.pedidoVideoEs.findUnique({
     where: { token: t },
-    include: { pedido: { select: { nome: true, email: true, link_audio: true, pixel_id: true, idioma: true } } },
+    include: { pedido: { select: { nome: true, email: true, link_audio: true, link_audio2: true, pixel_id: true, idioma: true } } },
   });
   if (!video) return erro("token inválido", 404);
 
@@ -100,7 +100,10 @@ export async function POST(req: NextRequest) {
 
     // vídeo com letra (Order 1): até 15 fotos na moldura (validarFotos); mantém a marca do vídeo
     const cartoon = ehCartoon(video.opcoes);
-    const opcoes = cartoon ? (video.opcoes as any)
+    const modelo = data.video_template ?? data.opcoes?.video_template;
+    if (modelo != null && (!cartoon || !ehModeloVideo(modelo))) return erro("video_template inválido", 400);
+    // Nunca mesclar as opções enviadas pelo cliente com os campos de controle.
+    const opcoes = cartoon ? { ...(video.opcoes as Record<string, any>), ...(modelo ? { video_template: modelo } : {}) }
       : data.opcoes && typeof data.opcoes === "object" ? { card_nome: Boolean(data.opcoes.card_nome) } : {};
 
     const atualizado = await prisma.pedidoVideoEs.update({
