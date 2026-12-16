@@ -16,14 +16,14 @@ function Linha({ icone, nome, valor, cor }: {
   </div>;
 }
 
-export function Envios({ pedido: p, regiao, leitura, historico, admin }: Props & { historico: () => void; admin: boolean }) {
+export function Envios({ pedido: p, regiao, leitura, historico, admin }: Props & { historico?: () => void; admin: boolean }) {
   const v = p.video;
   const convite = v?.envio_confirmacao_em || v?.enviado_em;
   const faltamFotos = v?.producao === "aguardando_fotos" && !v.fotos_qtd;
   return <section className="pa-cartao pa-envios">
     <div className="pa-titulo-linha">
       <h3>Envio e acesso</h3>
-      <button className="pa-link" onClick={historico}>Histórico<Icone nome="direita" tamanho={15} /></button>
+      {historico && <button className="pa-link" onClick={historico}>Histórico<Icone nome="direita" tamanho={15} /></button>}
     </div>
     {leitura.entregas.map(e => {
       const musica = e.produto === "musica";

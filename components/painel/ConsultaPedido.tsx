@@ -1,17 +1,23 @@
 "use client";
 import dynamic from "next/dynamic";
 import { useSession } from "next-auth/react";
-import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import type { Regiao } from "@/lib/painel/pedidos";
-import { inicio } from "./Navegacao";
-import Janela from "./Janela";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
+import { caminhoPedido, type Regiao } from "@/lib/painel/pedidos";
+import type { PropsPedido } from "./usePedido";
 
 const loading = () => <p className="pa-vazio" role="status">Carregando pedido…</p>;
 const PedidoEs = dynamic(() => import("./PedidoEs"), { loading });
 const PedidoBr = dynamic(() => import("./PedidoBr"), { loading });
 
 type Pedido = { id: string; regiao: Regiao };
-type Consulta = { aberto: boolean; revisao: number; abrir: (p: Pedido) => void };
+const telaAmpla = () => window.matchMedia("(min-width: 850px)");
+function observarTela(mudou: () => void) {
+  const media = telaAmpla();
+  media.addEventListener("change", mudou);
+  return () => media.removeEventListener("change", mudou);
+}
+
+type Consulta = { aberto: boolean; computador: boolean; revisao: number; abrir: (p: Pedido) => void };
 const Contexto = createContext<Consulta | null>(null);
 
 export function useConsultaPedido() {
@@ -22,12 +28,16 @@ export function useConsultaPedido() {
 
 export function LinkPedido({ id, regiao, ...props }: Pedido & Omit<ComponentProps<"a">, "href" | "onClick" | "id">) {
   const { abrir } = useConsultaPedido();
-  return <a {...props} href={`${inicio(regiao)}/pedido/${encodeURIComponent(id)}`}
-    aria-haspopup="dialog" onClick={e => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-      e.preventDefault();
-      abrir({ id, regiao });
-    }} />;
+  return <a {...props} href={caminhoPedido(id)} onClick={e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    abrir({ id, regiao });
+  }} />;
+}
+
+export function DetalhePedido({ regiao, ...props }: PropsPedido & { regiao: Regiao }) {
+  const Ficha = regiao === "es" ? PedidoEs : PedidoBr;
+  return <Ficha key={props.id} {...props} />;
 }
 
 // Manter a tela de origem montada preserva filtros, rolagem e e-mails em edição.
@@ -36,14 +46,25 @@ function Consulta({ children }: { children: ReactNode }) {
   const [pedido, definir] = useState<Pedido | null>(null);
   const [revisao, atualizar] = useState(0);
   const proteger = useRef(() => true);
-  const Ficha = pedido?.regiao === "es" ? PedidoEs : PedidoBr;
+  const computador = useSyncExternalStore(observarTela, () => telaAmpla().matches, () => false);
+  const origem = useRef<{ y: number; foco: HTMLElement | null } | null>(null);
+
+  useLayoutEffect(() => {
+    if (pedido) {
+      window.scrollTo(0, 0);
+    } else if (origem.current) {
+      origem.current.foco?.focus({ preventScroll: true });
+      window.scrollTo(0, origem.current.y);
+      origem.current = null;
+    }
+  }, [pedido]);
 
   useEffect(() => {
     function navegar() {
       const destino: Pedido | undefined = window.history.state?.pedidoPainel;
       const proximo = destino?.id && (destino.regiao === "br" || destino.regiao === "es") ? destino : null;
       if (pedido && !proteger.current()) {
-        window.history.pushState({ pedidoPainel: pedido }, "", window.location.href);
+        window.history.pushState({ pedidoPainel: pedido }, "", caminhoPedido(pedido.id));
         return;
       }
       if (pedido && !proximo) atualizar(n => n + 1);
@@ -55,8 +76,9 @@ function Consulta({ children }: { children: ReactNode }) {
   }, [pedido]);
 
   function abrir(p: Pedido) {
+    origem.current = { y: window.scrollY, foco: document.activeElement instanceof HTMLElement ? document.activeElement : null };
     proteger.current = () => true;
-    window.history.pushState({ pedidoPainel: p }, "", window.location.href);
+    window.history.pushState({ pedidoPainel: p }, "", caminhoPedido(p.id));
     definir(p);
   }
 
@@ -65,11 +87,11 @@ function Consulta({ children }: { children: ReactNode }) {
     else if (proteger.current()) { definir(null); atualizar(n => n + 1); }
   }
 
-  return <Contexto.Provider value={{ aberto: !!pedido, revisao, abrir }}>
-    {children}
-    {pedido && <Janela titulo="Detalhes do pedido" ficha fechar={fechar}>
-      <Ficha key={pedido.id} id={pedido.id} onClose={fechar} proteger={proteger} />
-    </Janela>}
+  return <Contexto.Provider value={{ aberto: !!pedido, computador, revisao, abrir }}>
+    <div hidden={!!pedido}>{children}</div>
+    {pedido && <main className="pa-avulsa">
+      <DetalhePedido {...pedido} onClose={fechar} proteger={proteger} />
+    </main>}
   </Contexto.Provider>;
 }
 

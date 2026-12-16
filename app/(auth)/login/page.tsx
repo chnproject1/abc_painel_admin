@@ -26,7 +26,17 @@ export default function LoginPage() {
     if (result?.error) {
       setErro("Email ou senha incorretos.");
     } else {
-      router.push("/dashboard");
+      const retorno = new URLSearchParams(window.location.search).get("callbackUrl");
+      let destino = "/dashboard";
+      if (retorno) {
+        try {
+          const url = new URL(retorno, window.location.origin);
+          if (url.origin === window.location.origin && url.pathname.startsWith("/dashboard/")) {
+            destino = url.pathname + url.search;
+          }
+        } catch { /* Com um endereço inválido, abra a lista de pedidos. */ }
+      }
+      router.replace(destino);
     }
   }
 

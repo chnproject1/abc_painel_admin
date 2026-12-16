@@ -20,8 +20,8 @@ function modulo(arquivo, substitutos = {}, pasta = raiz) {
   return exp;
 }
 
-const { lerPedido, acaoRapida } = modulo("@/lib/painel/pedidos");
-const { escolherFila, novoResumo, filtrosDe, parametros, registrar } = modulo("@/lib/painel/resumo");
+const { lerPedido, acaoRapida, caminhoPedido } = modulo("@/lib/painel/pedidos");
+const { escolherFila, novoResumo, filtrosDaConsulta, filtrosDe, incluirAnteriores, parametros, registrar } = modulo("@/lib/painel/resumo");
 const { cidades, hoje, intervalo, dataHora, dataHoraCompleta, dataPainel } = modulo("@/lib/painel/periodo");
 const base = { id: "A", nome: "Nome de teste", status: "pago", valor: "12.90", rastreado: true, gerou_musica: true, entrega_email: true };
 const es = dados => lerPedido("es", { ...base, ...dados });
@@ -231,6 +231,55 @@ test("a entrada padrão abre Todos de Hoje e o endereço preserva os filtros", (
   assert.equal(filtrosDe(new URLSearchParams("view=constructor")).view, "todos");
 });
 
+test("a busca suspende os filtros da lista e limpar o texto devolve o recorte original", () => {
+  const filtro = filtrosDe(new URLSearchParams({
+    periodo: "intervalo", desde: "2026-12-10", ate: "2026-12-12", plano: "canal:app",
+    view: "compras", produto: "video", situacao: "pendentes", oferta: "up1", page: "2",
+  }));
+  const original = Object.freeze({ ...filtro, q: "  # ABC-001 " });
+  const busca = filtrosDaConsulta(original);
+  assert.deepEqual(Object.fromEntries(parametros(busca)), { q: "ABC-001", periodo: "geral", page: "2" });
+  assert.equal(busca.view, "todos");
+  for (const q of ["", "  ", " # "]) assert.deepEqual(filtrosDaConsulta({ ...original, q }), filtro);
+  const antigo = filtrosDaConsulta(filtrosDe(new URLSearchParams("view=video_sem_fotos&q=Rosa")));
+  assert.equal(antigo.produto, "");
+  assert.equal(antigo.situacao, "");
+  assert.equal(antigo.q, "Rosa");
+});
+
+test("o endereço do pedido contém só o ID, em um segmento", () => {
+  assert.equal(caminhoPedido("pedido-123"), "/dashboard/pedido-123");
+  assert.equal(caminhoPedido("cs_ABC?x=1#2"), "/dashboard/cs_ABC%3Fx%3D1%232");
+});
+
+test("a API procura no histórico ES e BR mesmo com data, plano e situação no link antigo", async () => {
+  for (const regiao of ["es", "br"]) {
+    const pedido = { ...base, id: "pedido-antigo", data_pedido: new Date("2025-01-10T12:00:00Z") };
+    const consultas = [];
+    const prisma = { [regiao === "es" ? "pedidoEs" : "pedido"]: { findMany: async ({ where }) => {
+      consultas.push(where);
+      return [pedido];
+    } } };
+    const api = modulo("@/app/api/painel/pedidos/route", {
+      "next/server": { NextResponse: Response }, "next-auth": { getServerSession: () => ({ user: { role: "ADMIN" } }) },
+      "@/lib/auth": {}, "@/lib/prisma": { prisma }, "@/lib/presentes": {}, "@/lib/libro": { temLibro: () => false },
+    });
+    for (const periodo of ["hoje", "geral", "intervalo"]) {
+      const sp = new URLSearchParams({ regiao, periodo, q: "#pedido-antigo", desde: "inválida", plano: "canal:app",
+        produto: "video", situacao: "erro", oferta: "up3", view: "pendentes" });
+      const r = await api.GET({ nextUrl: new URL("http://localhost/?" + sp), signal: new AbortController().signal });
+      assert.equal(r.status, 200);
+      const resultado = await r.json();
+      assert.deepEqual(resultado.pedidos.map(p => p.id), [pedido.id]);
+      assert.equal(resultado.totais.todos, 1);
+      const [datas, busca, plano] = consultas.at(-1).AND;
+      assert.deepEqual(datas, {});
+      assert.deepEqual(plano, {});
+      assert.ok(busca.OR.some(cond => cond.id?.contains === pedido.id));
+    }
+  }
+});
+
 test("a API separa ADMIN dos demais perfis e retorna só a página pedida, inclusive entre lotes", async () => {
   let sessao = null;
   const pedidos = Array.from({ length: 1003 }, (_, i) => ({
@@ -253,7 +302,7 @@ test("a API separa ADMIN dos demais perfis e retorna só a página pedida, inclu
     "@/lib/auth": {}, "@/lib/prisma": { prisma }, "@/lib/presentes": {},
     "@/lib/libro": { temLibro: () => false }, "@/lib/es-resumo": { wherePlanoEs: () => ({}) },
   });
-  const consulta = (qs = "regiao=es&page=21") => api.GET({ nextUrl: new URL("http://localhost/?" + qs), signal: new AbortController().signal });
+  const consulta = (qs = "regiao=es&periodo=geral&page=21") => api.GET({ nextUrl: new URL("http://localhost/?" + qs), signal: new AbortController().signal });
   assert.equal((await consulta()).status, 401);
   sessao = { user: { role: "OPERADOR" } };
   assert.equal((await consulta()).status, 403);
@@ -272,6 +321,103 @@ test("a API separa ADMIN dos demais perfis e retorna só a página pedida, inclu
   assert.equal(dataHora(lista.pedidos[0].dataPedido), "15/12 · 10:10");
   assert.equal(lista.pedidos[0].valorCentavos, 1290);
   assert.match(r.headers.get("cache-control"), /no-store/);
+});
+
+test("só Hoje inclui as pendências anteriores, sem ampliar compras, envios, rastreio ou buscas", () => {
+  const f = filtrosDe(new URLSearchParams());
+  assert.ok(incluirAnteriores(f));
+  for (const situacao of ["pendentes", "erro", "fotos", "confirmacao"]) {
+    assert.ok(incluirAnteriores({ ...f, produto: "video", situacao }));
+  }
+  for (const situacao of ["compras", "enviados", "rastreio", "rastreadas"]) {
+    assert.ok(!incluirAnteriores({ ...f, situacao }));
+  }
+  for (const periodo of ["ontem", "semana", "intervalo", "geral"]) assert.ok(!incluirAnteriores({ ...f, periodo }));
+  assert.ok(!incluirAnteriores({ ...f, q: "cliente" }));
+});
+
+test("a virada em Brasília mantém pendências ES e BR no topo sem repetir a venda nem a receita", async () => {
+  for (const regiao of ["es", "br"]) {
+    const consultas = [];
+    const extra = regiao === "es" ? { up2_status: "pago", estilo2: "Rock", up2_valor: 4 } : { bumps: "estilo:4", link_audio2: "audio" };
+    const tabela = { findMany: async ({ where, orderBy }) => {
+      const [data, , plano] = where.AND;
+      const faixa = data.OR[0].data_pedido;
+      assert.deepEqual(data.OR[1], { data_pedido: null, criado_em: faixa });
+      assert.deepEqual(plano, { plano: "silver" });
+      consultas.push(faixa);
+      if (where.OR) {
+        assert.equal(orderBy[0].criado_em, "asc");
+        assert.equal(faixa.gte?.toISOString(), regiao === "br" ? "2026-05-16T03:00:00.000Z" : undefined);
+        return [
+          { ...base, ...extra, id: "extra", data_pedido: null, criado_em: new Date(+faixa.lt - 8 * 86400000), rastreado: false },
+          { ...base, id: "antes", data_pedido: new Date(+faixa.lt - 1), entrega_email: false, gerou_musica: false, erro_geracao: true,
+            video: { status: "pago", producao: "aguardando_fotos" } },
+          { ...base, id: "ok" }, { ...base, id: "cancelado", ...extra, status: "cancelado" },
+          { ...base, id: "reembolso", ...extra, status: "reembolsado" },
+          { ...base, id: "aguarda", status: "pendente", entrega_email: false },
+        ];
+      }
+      assert.equal(orderBy[0].criado_em, "desc");
+      return [{ ...base, id: "hoje", data_pedido: faixa.gte, entrega_email: false }];
+    } };
+    const api = modulo("@/app/api/painel/pedidos/route", {
+      "next/server": { NextResponse: Response }, "next-auth": { getServerSession: () => ({ user: { role: "ADMIN" } }) },
+      "@/lib/auth": {}, "@/lib/prisma": { prisma: { [regiao === "es" ? "pedidoEs" : "pedido"]: tabela } },
+      "@/lib/presentes": {}, "@/lib/libro": { temLibro: () => false },
+    });
+    const sp = new URLSearchParams({ regiao, plano: "silver", filas: "1" });
+    const r = await api.GET({ nextUrl: new URL("http://localhost/?" + sp), signal: new AbortController().signal });
+    assert.equal(consultas.length, 2);
+    assert.equal(+consultas[0].lt, +consultas[1].gte);
+    assert.equal(dataHora(consultas[1].gte).slice(-5), "00:00");
+    const lista = await r.json();
+    assert.deepEqual(lista.totais, { todos: 1, compras: 1, pendentes: 3, enviados: 0, erro: 1, fotos: 1, rastreio: 0 });
+    assert.deepEqual(lista.anteriores, { pendentes: 2, erro: 1, fotos: 1 });
+    assert.deepEqual(lista.pedidos.map(p => p.id), ["hoje"]);
+    assert.deepEqual(lista.primeiras.pendentes.pedidos.map(p => p.id), ["extra", "antes", "hoje"]);
+    assert.deepEqual(lista.primeiras.erro.pedidos.map(p => p.id), ["antes"]);
+    assert.deepEqual(lista.primeiras.fotos.pedidos.map(p => p.id), ["antes"]);
+    assert.deepEqual(lista.porOferta, { front: { vendas: 1, receita: 1290, rastreadas: 1, rastreio: 0 } });
+    assert.equal(lista.porProduto.estilo.pendentes, 1);
+    assert.equal(lista.porProduto.estilo.compras, 0);
+  }
+});
+
+test("sem compras hoje, um produto antigo sai da fila assim que sua entrega é confirmada", () => {
+  const p = { ...base, up1_status: "pago", up2_status: "pago", estilo2: "Pop" };
+  const montar = (entregas, filtro = {}) => {
+    const r = novoResumo(true);
+    registrar(r, "es", { ...filtrosDe(new URLSearchParams()), ...filtro }, { ...p, ...entregas }, true);
+    return r;
+  };
+  const r = montar({});
+  assert.equal(r.total, 0);
+  assert.equal(r.anteriores.pendentes, 1);
+  assert.equal(r.primeiras.pendentes.pedidos.length, 1);
+  assert.equal(r.porProduto.pagina.pendentes, 1);
+  assert.equal(r.porProduto.estilo.pendentes, 1);
+  assert.equal(r.porProduto.musica, undefined);
+  assert.equal(montar({}, { produto: "musica" }).totais.pendentes, 0);
+  assert.equal(montar({}, { produto: "pagina", situacao: "pendentes" }).total, 1);
+  assert.equal(montar({ pagina_entrega_email: true }).anteriores.pendentes, 1);
+  assert.equal(montar({ pagina_entrega_email: true, up_entrega_email: true }).anteriores.pendentes, 0);
+});
+
+test("a paginação de pendências atravessa a virada sem perder ou duplicar pedidos", () => {
+  const f = filtrosDe(new URLSearchParams());
+  const montar = (view, page) => {
+    const r = novoResumo(view === "todos");
+    for (let i = 0; i < 105; i++) registrar(r, "es", { ...f, view, page }, { ...base, id: String(i), entrega_email: false }, i < 53);
+    return r;
+  };
+  const topo = montar("todos", 1);
+  const paginas = [1, 2, 3].map(page => montar("pendentes", page));
+  assert.equal(topo.total, 52);
+  assert.equal(topo.anteriores.pendentes, 53);
+  assert.equal(topo.totais.pendentes, 105);
+  assert.deepEqual(topo.primeiras.pendentes.pedidos, paginas[0].pedidos);
+  assert.deepEqual(paginas.flatMap(r => r.pedidos.map(p => p.id)), Array.from({ length: 105 }, (_, i) => String(i)));
 });
 
 test("edição de contato e de estilo extra exige admin e nunca cria um estilo2 em branco", async () => {

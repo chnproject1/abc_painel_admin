@@ -4,7 +4,8 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 /**
- * Troca a capa da página da música 1 (Premium e básica usam a mesma).
+ * Troca a capa da página da música 1 (Premium e básica usam a mesma) e, se o
+ * pedido tem a música extra (outro ritmo), a da página dela também: a mesma foto.
  *
  *   POST /api/es/pedido/<id>/capa   multipart: foto (JPG/PNG/WEBP, até 5 MB) — só ADMIN
  *
@@ -33,9 +34,11 @@ async function trocar(req: NextRequest, { params }: { params: Promise<{ id: stri
   if (!chave) return NextResponse.json({ error: "Falta a variável SUPABASE_SERVICE_KEY no painel" }, { status: 500 });
 
   const { id } = await params;
-  const pedido = await prisma.pedidoEs.findUnique({ where: { id }, select: { link_pagina: true, link_basica: true } });
+  const pedido = await prisma.pedidoEs.findUnique({ where: { id }, select: { link_pagina: true, link_basica: true, link_pagina2: true, link_basica2: true } });
   if (!pedido) return NextResponse.json({ error: "Pedido não encontrado" }, { status: 404 });
-  const uuid = String(pedido.link_pagina || pedido.link_basica || "").split("?")[0].replace(/\/+$/, "").split("/").pop() || "";
+  const uuidDe = (l?: string | null) => String(l || "").split("?")[0].replace(/\/+$/, "").split("/").pop() || "";
+  const uuid = uuidDe(pedido.link_pagina || pedido.link_basica);
+  const uuid2 = uuidDe(pedido.link_pagina2 || pedido.link_basica2);
   if (!/^[0-9a-f-]{20,}$/i.test(uuid)) return NextResponse.json({ error: "Pedido ainda sem página" }, { status: 409 });
 
   const form = await req.formData().catch(() => null);
@@ -57,7 +60,8 @@ async function trocar(req: NextRequest, { params }: { params: Promise<{ id: stri
   if (!up.ok) return NextResponse.json({ error: `Supabase recusou o upload (${up.status})` }, { status: 502 });
 
   const cover_url = `${SUPA}/storage/v1/object/public/musicas/${caminho}`;
-  const r = await fetch(`${SUPA}/rest/v1/presentes?uuid=eq.${encodeURIComponent(uuid)}`, {
+  const uuids = [uuid, ...(/^[0-9a-f-]{20,}$/i.test(uuid2) && uuid2 !== uuid ? [uuid2] : [])];
+  const r = await fetch(`${SUPA}/rest/v1/presentes?uuid=in.(${uuids.map(encodeURIComponent).join(",")})`, {
     method: "PATCH",
     headers: { ...auth, "Content-Type": "application/json", Prefer: "return=representation" },
     body: JSON.stringify({ cover_url }),

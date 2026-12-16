@@ -62,6 +62,17 @@ export function filtrosDe(sp: Pick<URLSearchParams, "get">): Filtros {
   return f;
 }
 
+// A busca suspende o recorte da lista. O mesmo critério vale para URLs antigas
+// e para consultas diretas à API, inclusive se vierem com um intervalo inválido.
+export function filtrosDaConsulta(f: Filtros): Filtros {
+  const q = f.q.trim().replace(/^#+\s*/, "");
+  if (!q) return f.q ? { ...f, q: "" } : f;
+  return {
+    q, page: f.page, view: "todos", periodo: "geral", desde: "", ate: "",
+    plano: "", produto: "", oferta: "", situacao: "",
+  };
+}
+
 export function parametros(f: Filtros) {
   const sp = new URLSearchParams();
   for (const [campo, val] of Object.entries(f)) {
@@ -83,6 +94,7 @@ export type LinhaPedido = {
 type LinhaOferta = { vendas: number; rastreadas: number; rastreio: number; receita: number };
 export type Resumo = {
   totais: Record<Grupo, number>;
+  anteriores: { pendentes: number; erro: number; fotos: number };
   porProduto: Partial<Record<Produto, ReturnType<typeof placar>>>;
   porOferta: Record<string, LinhaOferta>;
   pedidos: LinhaPedido[]; total: number;
@@ -92,6 +104,7 @@ export type Resumo = {
 export function novoResumo(adiantarFilas = false): Resumo {
   return {
     totais: { todos: 0, compras: 0, pendentes: 0, enviados: 0, erro: 0, fotos: 0, rastreio: 0 },
+    anteriores: { pendentes: 0, erro: 0, fotos: 0 },
     porProduto: {}, porOferta: {}, pedidos: [], total: 0,
     ...(adiantarFilas ? { primeiras: {} } : {}),
   };
@@ -103,31 +116,46 @@ export function escolherFila(resumo: Resumo, f: Filtros): Resumo {
   return { ...resumo, ...fila };
 }
 
-// Uma passagem. A escolha do cartão altera só a fila. Contadores e relatório
-// usam todo o recorte e não repetem pedidos com mais de uma pendência.
-export function registrar(r: Resumo, regiao: Regiao, f: Filtros, p: FontePedido) {
+export function incluirAnteriores(f: Filtros) {
+  return f.periodo === "hoje" && !f.q && (!f.situacao ||
+    ["pendentes", "erro", "fotos", "confirmacao"].includes(f.situacao));
+}
+
+// A fila de trabalho começa pelas pendências anteriores. O movimento do dia
+// (pedidos, compras, envios, rastreio e receita) continua separado.
+export function registrar(r: Resumo, regiao: Regiao, f: Filtros, p: FontePedido, anterior = false) {
   const l = lerPedido(regiao, p);
+  if (anterior && !l.pendente) return;
   const vendas = l.vendas.filter(v => (!f.oferta || v.oferta === f.oferta) && (!f.produto || v.produtos.includes(f.produto)));
   if (f.oferta && !vendas.length) return;
   const itens = l.entregas.filter(e => (!f.produto || e.produto === f.produto) &&
     (!f.oferta || vendas.some(v => v.produtos.includes(e.produto))));
   if (f.produto && !itens.length) return;
+  const vendasDoPeriodo = anterior ? [] : vendas;
   const estados = itens.map(e => ({
-    produto: e.produto, compras: true, enviados: e.enviada,
+    produto: e.produto, compras: !anterior, enviados: !anterior && e.enviada,
     pendentes: !e.enviada && !l.encerrado, erro: e.erro && !l.encerrado,
     fotos: !!e.semFotos && !l.encerrado, confirmacao: !!e.semConfirmacao && !l.encerrado,
-    rastreio: vendas.some(v => v.rastreada === false && v.produtos.includes(e.produto)),
+    rastreio: vendasDoPeriodo.some(v => v.rastreada === false && v.produtos.includes(e.produto)),
   }));
   const { situacao } = f;
   if (situacao === "rastreadas") {
-    if (!vendas.some(v => v.rastreada)) return;
+    if (!vendasDoPeriodo.some(v => v.rastreada)) return;
   } else if (situacao && !estados.some(i => i[situacao])) return;
 
+  const pendentes = estados.some(e => e.pendentes);
+  if (anterior && !pendentes) return;
   const grupo = {
-    todos: true, compras: itens.length > 0, pendentes: l.pendente, enviados: l.selo === "enviado",
+    // Ao abrir uma pendência por produto em Entregas, a lista já vem filtrada.
+    todos: !anterior || !!situacao, compras: !anterior && itens.length > 0, pendentes, enviados: l.selo === "enviado",
     erro: estados.some(e => e.erro), fotos: estados.some(e => e.fotos),
-    rastreio: vendas.some(v => v.rastreada === false),
+    rastreio: vendasDoPeriodo.some(v => v.rastreada === false),
   };
+  if (anterior) {
+    r.anteriores.pendentes++;
+    if (grupo.erro) r.anteriores.erro++;
+    if (grupo.fotos) r.anteriores.fotos++;
+  }
   function linha(grupo: Grupo): LinhaPedido {
     const destacar = (grupo === "rastreio" || situacao === "rastreio") && l.selo === "enviado";
     const data = p.data_pedido ?? p.criado_em;
@@ -149,10 +177,11 @@ export function registrar(r: Resumo, regiao: Regiao, f: Filtros, p: FontePedido)
     }
   }
   for (const e of estados) {
+    if (anterior && !e.pendentes) continue;
     const item = r.porProduto[e.produto] ??= placar();
     for (const k of Object.keys(item) as (keyof typeof item)[]) if (e[k]) item[k]++;
   }
-  for (const v of vendas) {
+  for (const v of vendasDoPeriodo) {
     const o = r.porOferta[v.oferta] ??= { vendas: 0, rastreadas: 0, rastreio: 0, receita: 0 };
     o.vendas++;
     o.receita += v.valor;

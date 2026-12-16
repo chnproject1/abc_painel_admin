@@ -1,7 +1,5 @@
-"use client";
 import PaginaPedido from "@/components/painel/PaginaPedido";
-import PedidoBr from "@/components/painel/PedidoBr";
 
-export default function Pagina() {
-  return <PaginaPedido regiao="br" componente={PedidoBr} />;
+export default async function Pagina({ params }: { params: Promise<{ id: string }> }) {
+  return <PaginaPedido regiao="br" id={(await params).id} />;
 }

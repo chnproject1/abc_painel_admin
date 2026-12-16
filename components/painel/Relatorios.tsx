@@ -55,6 +55,7 @@ export default function Relatorios({ secao, resumo, regiao, ver }: Props & { sec
   }
   return <div className="pa-bloco">
     <div className="pa-titulo-linha"><h2>Entregas por produto</h2></div>
+    {resumo.anteriores.pendentes > 0 && <p className="pa-aux">As pendências incluem entregas de dias anteriores.</p>}
     <div className="pa-relatorios">
       {opcoesProdutos(regiao).map(produto => {
         const l = resumo.porProduto[produto];
@@ -71,7 +72,7 @@ export default function Relatorios({ secao, resumo, regiao, ver }: Props & { sec
           </div>
         </section>;
       })}
-      {!resumo.totais.compras && <p className="pa-vazio">Nenhuma entrega nesse período.</p>}
+      {!resumo.totais.compras && !resumo.anteriores.pendentes && <p className="pa-vazio">Nenhuma entrega nesse período.</p>}
     </div>
     {regiao === "es" && <div><BotaoReprocessarLimite /></div>}
   </div>;

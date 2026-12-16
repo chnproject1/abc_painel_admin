@@ -3,6 +3,7 @@ import { liberacoes, ofertasPorProduto, type OfertasEs } from "@/lib/es-ofertas"
 import { estadoVideoEs, type VideoResumo } from "@/lib/video-estado";
 
 export type Regiao = "es" | "br";
+export const caminhoPedido = (id: string) => `/dashboard/${encodeURIComponent(id)}`;
 export type DataPedido = Date | string | null;
 type Dinheiro = { toString(): string } | string | number | null;
 export const produtos = {

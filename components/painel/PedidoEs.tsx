@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { dataHoraCompleta as dt, dataPainel as dataCurta } from "@/lib/painel/periodo";
+import { caminhoPedido } from "@/lib/painel/pedidos";
 import { useSession } from "next-auth/react";
 import FichaPedido, { EstadoPedido, Mais } from "./FichaPedido";
 import { usePedido, type PropsPedido } from "./usePedido";
@@ -551,7 +552,7 @@ export default function DetalhePedidoEs({ id: original, onClose, proteger }: Pro
             <p className="text-xs text-gray-500 mt-4 pt-3 border-t border-gray-100">
               {pedido.recovery_id ? (
                 <>🎁 Pedido de <b>recuperação</b> (preço com desconto) do pedido{" "}
-                  <a href={`/dashboard/es/pedido/${pedido.recovery_id}`} className="font-mono text-blue-600 hover:underline">{pedido.recovery_id}</a></>
+                  <a href={caminhoPedido(pedido.recovery_id)} className="font-mono text-blue-600 hover:underline">{pedido.recovery_id}</a></>
               ) : (
                 <>🎁 {(pedido.recuperacao ?? 0) >= 2 ? "2 e-mails de recuperação enviados, o último" : "E-mail de recuperação enviado"}{pedido.recuperacao_em ? " em " + dt(pedido.recuperacao_em) : ""}
                   {pedido.recuperacao_entrega === "entregue" ? <> · <b className="text-green-700">✓ entregue</b></>
