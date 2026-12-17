@@ -247,7 +247,16 @@ const cortar = (s: unknown, max: number) => {
   return fim > max * 0.5 ? ate.slice(0, fim + 1) : ate.slice(0, ate.lastIndexOf(" ")) + "…";
 };
 
-/** Os textos do livro, escritos pela IA a partir da letra. Lança se não conseguir. */
+/* Modelos da OpenAI, em ordem — a MESMA lista do quiz (gerar-letra.mjs, QUIZ ES V3): o primeiro
+   escreve; o seguinte só entra se o anterior der erro ou devolver textos de menos. A OpenAI
+   desligou o gpt-5-mini em 2026-12-11 e, sem reserva, todo livro ficou preso em "Em criação"
+   (as fotos chegavam e os textos nunca saíam). Trocar de modelo é mexer aqui E no quiz. */
+const MODELOS = [
+  { model: "gpt-6-luna", reasoning_effort: "none" },
+  { model: "gpt-6.1-terra", reasoning_effort: "low" },
+];
+
+/** Os textos do livro, escritos pela IA a partir da letra. Lança se nenhum modelo conseguir. */
 export async function gerarTextos(letra: string, nome: string): Promise<{ dedicatoria: string; textos: TextoLibro[] }> {
   const key = process.env.OPENAI_API_KEY;
   if (!key) throw new Error("OPENAI_API_KEY ausente");
@@ -264,28 +273,36 @@ Reglas:
 - No repitas el estribillo en más de una página.
 - "dedicatoria": una frase corta de la letra (máximo 60 caracteres).
 - En el mismo idioma de la letra. Sin emojis, sin corchetes, sin saltos de línea dentro de los textos.`;
-  const pedir = async (comFormato: boolean) => fetch("https://api.openai.com/v1/chat/completions", {
+  const pedir = async (modelo: (typeof MODELOS)[number], comFormato: boolean) => fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-    // mesmo modelo e parâmetros que o quiz usa na letra (gerar-letra.mjs)
     body: JSON.stringify({
-      model: "gpt-5-mini", reasoning_effort: "low", max_completion_tokens: 2500,
+      ...modelo, max_completion_tokens: 2500,
       messages: [{ role: "system", content: system }, { role: "user", content: `LETRA:\n${String(letra).slice(0, 6000)}` }],
       ...(comFormato ? { response_format: { type: "json_object" } } : {}),
     }),
     signal: AbortSignal.timeout(60000),
   });
-  let r = await pedir(true);
-  if (r.status === 400) r = await pedir(false);   // se o modelo não aceitar o formato, pede sem (o JSON é achado no texto)
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`OpenAI ${r.status}: ${String(d?.error?.message ?? "").slice(0, 200)}`);
-  const bruto = String(d.choices?.[0]?.message?.content ?? "");
-  let j: any = null;
-  try { j = JSON.parse(bruto.slice(bruto.indexOf("{"), bruto.lastIndexOf("}") + 1)); } catch { /* cai no erro abaixo */ }
-  const textos: TextoLibro[] = lista(j?.paginas)
-    .map((p: any) => ({ titulo: cortar(p?.titulo, 48).replace(/[.…]+$/, ""), texto: cortar(p?.texto, 300) }))
-    .filter((p: TextoLibro) => p.titulo && p.texto).slice(0, TEXTOS_MAX);
-  if (textos.length < TEXTOS_MIN) throw new Error(`a IA devolveu ${textos.length} textos`);
-  return { dedicatoria: cortar(j?.dedicatoria, 90) || "Esta canción es para ti.", textos };
+  let erro = "sem resposta";
+  for (const modelo of MODELOS) {
+    try {
+      let r = await pedir(modelo, true);
+      if (r.status === 400) r = await pedir(modelo, false);   // se o modelo não aceitar o formato, pede sem (o JSON é achado no texto)
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(`OpenAI ${r.status}: ${String(d?.error?.message ?? "").slice(0, 200)}`);
+      const bruto = String(d.choices?.[0]?.message?.content ?? "");
+      let j: any = null;
+      try { j = JSON.parse(bruto.slice(bruto.indexOf("{"), bruto.lastIndexOf("}") + 1)); } catch { /* cai no erro abaixo */ }
+      const textos: TextoLibro[] = lista(j?.paginas)
+        .map((p: any) => ({ titulo: cortar(p?.titulo, 48).replace(/[.…]+$/, ""), texto: cortar(p?.texto, 300) }))
+        .filter((p: TextoLibro) => p.titulo && p.texto).slice(0, TEXTOS_MAX);
+      if (textos.length < TEXTOS_MIN) throw new Error(`a IA devolveu ${textos.length} textos`);
+      return { dedicatoria: cortar(j?.dedicatoria, 90) || "Esta canción es para ti.", textos };
+    } catch (e) {
+      erro = `${modelo.model}: ${String((e as Error)?.message ?? e).slice(0, 200)}`;
+      console.error("[libro] textos não saíram com", erro);
+    }
+  }
+  throw new Error(erro);
 }
 
 /* ── Montagem ───────────────────────────────────────────────────────── */
