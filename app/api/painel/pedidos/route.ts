@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { wherePlanoEs } from "@/lib/es-resumo";
 import { consultarLibros, estadoConsultado, temLibro } from "@/lib/libro";
 import { uuidDoLink } from "@/lib/presentes";
@@ -66,17 +67,19 @@ function noPeriodo(datas: { gte?: Date; lt?: Date }) {
   return datas.gte || datas.lt ? { OR: [{ data_pedido: datas }, { data_pedido: null, criado_em: datas }] } : {};
 }
 
-// O livro do app é disponibilizado na página da canção. Consulte só vendas desse produto.
-async function completarLivros(pedidos: FontePedido[]) {
-  const livros = pedidos.filter(p => temLibro(p.upsell));
-  for (let i = 0; i < livros.length; i += 60) {
-    const parte = livros.slice(i, i + 60);
-    const estados = await consultarLibros(parte.map(p => uuidDoLink(p.link_pagina)));
-    for (const p of parte) {
-      const livro = estados[uuidDoLink(p.link_pagina)];
-      p.libro = { estado: estadoConsultado(livro) };
-    }
-  }
+// O livro do app mora na página da canção, no Supabase. Uma leitura só para a consulta
+// inteira, feita enquanto o banco responde: antes era uma por faixa, em fila, com até 4 s
+// de espera cada, e a lista ficava parada esperando. Sem resposta a tempo = "A confirmar".
+const ESPERA_LIVROS = 2000;
+type Livros = Awaited<ReturnType<typeof consultarLibros>>;
+async function livrosDaConsulta(faixas: Prisma.PedidoEsWhereInput[]): Promise<Livros> {
+  const pedidos = await prisma.pedidoEs.findMany({
+    where: { upsell: { contains: "libro_app" }, OR: faixas }, select: { upsell: true, link_pagina: true },
+  });
+  const uuids = pedidos.filter(p => temLibro(p.upsell)).map(p => uuidDoLink(p.link_pagina)).filter(Boolean);
+  const partes: Promise<Livros>[] = [];
+  for (let i = 0; i < uuids.length; i += 60) partes.push(consultarLibros(uuids.slice(i, i + 60), ESPERA_LIVROS));
+  return Object.assign({}, ...(await Promise.all(partes)));
 }
 
 export async function GET(req: NextRequest) {
@@ -114,6 +117,8 @@ export async function GET(req: NextRequest) {
       gte: regiao === "br" ? inicioAutomacao : undefined, lt: datas.gte,
     }) });
   }
+  const livros = regiao === "es"
+    ? livrosDaConsulta(faixas.map(x => ({ AND: [x.data, busca, plano] }))).catch((): Livros => ({})) : null;
   for (const { anterior, data } of faixas) {
     const where = { AND: [data, busca, plano] };
     const ordem: "asc" | "desc" = anterior ? "asc" : "desc";
@@ -128,7 +133,10 @@ export async function GET(req: NextRequest) {
       const lote: FontePedido[] = regiao === "es"
         ? await prisma.pedidoEs.findMany({ where: anterior ? { ...where, ...candidatosEs } : where, ...pagina, select: es })
         : await prisma.pedido.findMany({ where: anterior ? { ...where, ...candidatosBr } : where, ...pagina, select: br });
-      if (regiao === "es") await completarLivros(lote);
+      if (livros) {
+        const estados = await livros;
+        for (const p of lote) if (temLibro(p.upsell)) p.libro = { estado: estadoConsultado(estados[uuidDoLink(p.link_pagina)]) };
+      }
       for (const p of lote) registrar(resumo, regiao, f, p, anterior);
       cursor = lote.length === LOTE ? lote[lote.length - 1].id : undefined;
     } while (cursor);

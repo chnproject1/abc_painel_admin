@@ -352,7 +352,9 @@ export async function GET(req: NextRequest) {
       link_basica:  p.link_basica,
       link_audio:   p.link_audio,
       link_mp4:     p.link_mp4,
-      link_app:     p.link_app,   // app (abcmusic-app): link com token pra criar a senha
+      // app (abcmusic-app): link com token pra criar a senha. Pedido pago sem link (o e-mail foi
+      // corrigido e o link antigo, que leva o e-mail dentro, foi apagado): nasce aqui, com o e-mail de agora.
+      link_app:     p.link_app || (await garantirLinkApp(p.id)),
       // Era o link de EDIÇÃO da página (…?editar=<token>). Desde 2026-12-01 a foto se troca
       // só no app, e a página não tem modo de edição: o campo continua existindo, com o link
       // comum, pra um e-mail do n8n que ainda o use não sair com link vazio.

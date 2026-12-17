@@ -99,6 +99,7 @@ function Fila({ regiao }: { regiao: Regiao }) {
   const [erro, avisar] = useState("");
   const [revisao, atualizar] = useState(0);
   const ultimaLeitura = useRef(0);
+  const lida = useRef("");   // a consulta que está na tela
   const query = parametros(f).toString();
   // Preserva os filtros ao voltar de uma ficha recarregada, sem incluí-los na busca.
   const recorte = emBusca ? parametros({ ...filtros, q: "", page: 1 }).toString() : "";
@@ -131,11 +132,13 @@ function Fila({ regiao }: { regiao: Regiao }) {
 
   useEffect(() => {
     if (status !== "authenticated") return;
-    if (!admin && !busca) { carregar(false); resultado(null); avisar(""); return; }
+    if (!admin && !busca) { lida.current = ""; carregar(false); resultado(null); avisar(""); return; }
     const c = new AbortController();
     const caminho = admin ? `/api/painel/pedidos?regiao=${regiao}&${consulta}`
       : `/api${regiao === "es" ? "/es" : ""}/search?q=${encodeURIComponent(busca)}`;
-    carregar(true);
+    // Releitura do que já está na tela (voltou para a aba, fechou uma ficha): a lista
+    // continua normal e clicável. O bloqueio fica para a primeira carga e a troca de consulta.
+    carregar(lida.current !== caminho);
     avisar("");
     fetch(caminho, { signal: c.signal, cache: "no-store" })
       .then(async r => {
@@ -143,6 +146,7 @@ function Fila({ regiao }: { regiao: Regiao }) {
         if (!r.ok || !dados) throw new Error(dados?.error || "Não foi possível consultar os pedidos.");
         if (c.signal.aborted) return;
         ultimaLeitura.current = Date.now();
+        lida.current = caminho;
         if (admin) {
           const ultima = Math.max(1, Math.ceil(dados.total / tamanhoPagina));
           if (f.page > ultima) { definir(v => ({ ...v, page: ultima })); return; }
@@ -158,7 +162,7 @@ function Fila({ regiao }: { regiao: Regiao }) {
           resultado(lista);
         }
       })
-      .catch(e => { if (!c.signal.aborted) { resultado(null); avisar(e.message || "Falha ao consultar."); } })
+      .catch(e => { if (!c.signal.aborted) { lida.current = ""; resultado(null); avisar(e.message || "Falha ao consultar."); } })
       .finally(() => { if (!c.signal.aborted) carregar(false); });
     return () => c.abort();
   }, [status, admin, role, regiao, consulta, busca, f.page, revisao, revisaoPedido]);

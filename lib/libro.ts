@@ -86,12 +86,12 @@ export function estadoConsultado(livro: Libro | null | undefined) {
   return livro === null ? "fotos" : estadoLibro(livro);
 }
 
-export async function consultarLibros(uuids: string[]): Promise<Record<string, Libro | null | undefined>> {
+export async function consultarLibros(uuids: string[], espera = 4000): Promise<Record<string, Libro | null | undefined>> {
   const us = uuids.filter(Boolean);
   if (!us.length || !chave()) return {};
   try {
     const r = await fetch(`${SUPA}/rest/v1/presentes?select=uuid,libro&uuid=in.(${us.map(encodeURIComponent).join(",")})`,
-      { headers: auth(), signal: AbortSignal.timeout(4000) });
+      { headers: auth(), signal: AbortSignal.timeout(espera) });
     const linhas = r.ok ? await r.json() : [];
     return Object.fromEntries((linhas as { uuid: string; libro?: unknown }[]).map(x =>
       [x.uuid, x.libro === null ? null : normal(x.libro) ?? undefined]));
